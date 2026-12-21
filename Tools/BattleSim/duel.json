@@ -1,0 +1,13 @@
+{
+  "Seed": 20261215,
+  "TicksPerSecond": 20,
+  "MaxTicks": 1200,
+  "Hero": {
+    "Stats": { "MaxHealth": 1200, "Attack": 145, "Defense": 55, "CriticalProbability": 0.25 },
+    "Skill": { "Id": 1001, "HitDelayTicks": 6, "CooldownTicks": 20, "LifeStealPercent": 10, "AttackBonus": 15, "BuffTicks": 25 }
+  },
+  "Opponent": {
+    "Stats": { "MaxHealth": 1350, "Attack": 120, "Defense": 70, "CriticalProbability": 0.2 },
+    "Skill": { "Id": 1002, "HitDelayTicks": 4, "CooldownTicks": 18, "FixedDamage": 82 }
+  }
+}

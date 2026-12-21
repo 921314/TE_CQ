@@ -52,7 +52,16 @@ public class ConfigSystem
             _resourceModule = ModuleSystem.GetModule<IResourceModule>();
         }
         TextAsset textAsset = _resourceModule.LoadAsset<TextAsset>(file);
-        byte[] bytes = textAsset.bytes;
-        return new ByteBuf(bytes);
+        if (!textAsset)
+            throw new System.IO.FileNotFoundException($"配置资源加载失败: {file}");
+        try
+        {
+            // TextAsset.bytes returns a managed copy owned by the reader.
+            return new ByteBuf(textAsset.bytes);
+        }
+        finally
+        {
+            _resourceModule.UnloadAsset(textAsset);
+        }
     }
 }

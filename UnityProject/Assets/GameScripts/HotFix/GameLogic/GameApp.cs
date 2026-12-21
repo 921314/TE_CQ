@@ -35,7 +35,7 @@ public partial class GameApp
     
     private static void StartGameLogic()
     {
-        // GameEvent.Get<ILoginUI>().ShowLoginUI();
+        GameModule.Battle.StartWaves();
         GameModule.UI.ShowUIAsync<BattleMainUI>();
     }
     

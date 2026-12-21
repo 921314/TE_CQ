@@ -4,6 +4,9 @@ using Object = UnityEngine.Object;
 
 public class GameModule
 {
+    public static BattleService Battle => BattleService.Instance;
+    public static IObjectPoolModule ObjectPool => Get<IObjectPoolModule>();
+
     #region 框架模块
 
     /// <summary>

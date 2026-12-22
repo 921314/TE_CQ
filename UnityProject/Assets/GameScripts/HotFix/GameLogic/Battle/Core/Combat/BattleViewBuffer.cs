@@ -6,10 +6,12 @@ namespace EGamePlay.Combat
     public struct BattleViewChange
     {
         public long Tick;
+        public long LastHitTick;
         public long ActorId;
         public long LastTargetId;
         public int LastSkillId;
         public int Health;
+        public int MaxHealth;
         public int Shield;
         public int StatusId;
         public BattlePoint Position;
@@ -34,11 +36,13 @@ namespace EGamePlay.Combat
             {
                 slot = changes.Count;
                 slots.Add(actor.Id, slot);
-                changes.Add(new BattleViewChange { ActorId = actor.Id });
+                changes.Add(new BattleViewChange { ActorId = actor.Id, LastHitTick = -1 });
             }
             var change = changes[slot];
             change.Tick = Tick;
+            if (damage > 0) change.LastHitTick = Tick;
             change.Health = actor.CurrentHealth.Value;
+            change.MaxHealth = actor.CurrentHealth.MaxValue;
             change.Shield = actor.Shield;
             change.Position = actor.Point;
             change.Damage += damage;

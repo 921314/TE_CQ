@@ -12,7 +12,7 @@ namespace EGamePlay.Combat
         private readonly Dictionary<string, FloatNumeric> attributeNameNumerics = new Dictionary<string, FloatNumeric>();
         //private readonly Dictionary<AttributeType, FloatNumeric> attributeTypeNumerics = new Dictionary<AttributeType, FloatNumeric>();
         private readonly AttributeUpdateEvent attributeUpdateEvent = new AttributeUpdateEvent();
-        public FloatNumeric MoveSpeed { get { return attributeNameNumerics[nameof(AttributeType.MoveSpeed)]; } }//移动速度
+        public FloatNumeric MoveSpeed { get; private set; }
         public FloatNumeric HealthPoint { get { return attributeNameNumerics[nameof(AttributeType.HealthPoint)]; } }//当前生命值
         public FloatNumeric HealthPointMax { get { return attributeNameNumerics[nameof(AttributeType.HealthPointMax)]; } }//生命值上限
         public FloatNumeric Attack { get { return attributeNameNumerics[nameof(AttributeType.Attack)]; } }//攻击力
@@ -53,6 +53,7 @@ namespace EGamePlay.Combat
             numeric.AttributeType = attributeType;
             numeric.SetBase(baseValue);
             attributeNameNumerics.Add(attributeType.ToString(), numeric);
+            if (attributeType == AttributeType.MoveSpeed) MoveSpeed = numeric;
             return numeric;
         }
 
@@ -68,6 +69,11 @@ namespace EGamePlay.Combat
 
         public void OnNumericUpdate(FloatNumeric numeric)
         {
+            // State changes are distinct from damage/healing totals, which are
+            // recorded once by the corresponding settlement event.
+            if (Entity is BattleActor actor && actor.CurrentHealth != null &&
+                (numeric.AttributeType == AttributeType.HealthPoint || numeric.AttributeType == AttributeType.HealthPointMax))
+                actor.Views?.Record(actor);
             var previous = attributeUpdateEvent.Numeric;
             attributeUpdateEvent.Numeric = numeric;
             try { Entity.Publish(attributeUpdateEvent); }

@@ -35,7 +35,9 @@ namespace EGamePlay
             try
             {
                 parent.SetChild(entity);
+                if (entity.IsDisposed) throw new ObjectDisposedException(entity.GetType().Name);
                 entity.Awake();
+                if (entity.IsDisposed) throw new ObjectDisposedException(entity.GetType().Name);
                 entity.Start();
             }
             catch
@@ -50,7 +52,9 @@ namespace EGamePlay
             try
             {
                 parent.SetChild(entity);
+                if (entity.IsDisposed) throw new ObjectDisposedException(entity.GetType().Name);
                 entity.Awake(initData);
+                if (entity.IsDisposed) throw new ObjectDisposedException(entity.GetType().Name);
                 entity.Start(initData);
             }
             catch

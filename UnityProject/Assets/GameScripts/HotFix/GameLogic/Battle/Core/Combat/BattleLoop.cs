@@ -7,11 +7,14 @@ namespace EGamePlay.Combat
     public abstract class BattleLoop : IDisposable
     {
         protected readonly ECSNode root;
+        private readonly bool ownsRoot;
+        private bool disposed;
         private readonly List<BattleActor> retired = new List<BattleActor>();
         private readonly Dictionary<long, BattleActor> live = new Dictionary<long, BattleActor>();
         private readonly List<BattleActor> deathQueue = new List<BattleActor>();
         private bool compactSpace;
         private readonly BattleRandom critical;
+        internal uint CriticalState => critical.State;
         public BattleSpace Space { get; } = new BattleSpace();
         public int RegisteredComponents => root.AllComponents.Count;
         public int ActiveActors => live.Count;
@@ -78,7 +81,11 @@ namespace EGamePlay.Combat
             if (ticksPerSecond <= 0) throw new ArgumentOutOfRangeException(nameof(ticksPerSecond));
             TicksPerSecond = ticksPerSecond;
             if (captureViews) Views = new BattleViewBuffer();
+            ownsRoot = host == null;
             root = host ?? ECSNode.CreateIsolated(seed);
+            if (root.IsDisposed || root.Destroying) throw new ObjectDisposedException(nameof(host));
+            if (root.HasBattleDriver) throw new InvalidOperationException("This EC world already has a battle driver.");
+            root.HasBattleDriver = true;
             critical = new BattleRandom(seed ^ 0x375126ea);
         }
 
@@ -122,12 +129,22 @@ namespace EGamePlay.Combat
 
         protected void Register(BattleActor actor)
         {
-            if (actor.World != root || actor.IsDisposed || actor.Battle != null)
+            if (IsFinished || actor.World != root || actor.IsDisposed || actor.Battle != null || actor.Dead)
                 throw new InvalidOperationException("Invalid battle actor registration.");
+            live.Add(actor.Id, actor);
+            actor.Unregistered = false;
             actor.Battle = this;
             actor.Views = Views;
-            live.Add(actor.Id, actor);
             Space.Track(actor);
+        }
+
+        protected void Detach(BattleActor actor)
+        {
+            Unregister(actor);
+            actor.Views = null;
+            actor.Battle = null;
+            actor.SpatialIndex = -1;
+            actor.Moving = false;
         }
 
         internal void Unregister(BattleActor actor)
@@ -140,6 +157,7 @@ namespace EGamePlay.Combat
         }
 
         protected virtual void OnActorRemoved(BattleActor actor) { }
+        protected virtual void ReleaseRetired(BattleActor actor) => Entity.Destroy(actor);
         protected virtual void OnSimulationStep() { }
         protected virtual void OnWorldClosed() { }
 
@@ -147,8 +165,16 @@ namespace EGamePlay.Combat
         {
             if (IsFinished) throw new InvalidOperationException("The battle has ended.");
             var actor = root.AddChild<BattleActor>();
-            Register(actor);
-            return actor;
+            try
+            {
+                Register(actor);
+                return actor;
+            }
+            catch
+            {
+                Entity.Destroy(actor);
+                throw;
+            }
         }
 
         protected bool CanInteract(BattleActor caster, BattleActor target)
@@ -181,7 +207,7 @@ namespace EGamePlay.Combat
                 {
                     if (compactSpace)
                     {
-                        for (int i = 0; i < retired.Count; i++) Entity.Destroy(retired[i]);
+                        for (int i = 0; i < retired.Count; i++) ReleaseRetired(retired[i]);
                         retired.Clear();
                         Space.RemoveDead();
                         compactSpace = false;
@@ -221,17 +247,26 @@ namespace EGamePlay.Combat
 
         public void Dispose()
         {
+            if (disposed) return;
+            disposed = true;
             Finish();
             before = after = null;
             beforeCallbacks = afterCallbacks = Array.Empty<Delegate>();
             deathListeners = null;
             deathCallbacks = Array.Empty<Delegate>();
-            retired.Clear();
             deathQueue.Clear();
             OnWorldClosed();
             Views?.Clear();
-            if (root == ECSNode.Instance) ECSNode.Destroy();
-            else Entity.Destroy(root);
+            if (ownsRoot) Entity.Destroy(root);
+            else
+            {
+                // A borrowed host keeps its non-battle entities and attached owners.
+                foreach (var actor in new List<BattleActor>(live.Values)) Entity.Destroy(actor);
+                foreach (var actor in retired) ReleaseRetired(actor);
+                root.Compact();
+            }
+            root.HasBattleDriver = false;
+            retired.Clear();
             Space.Clear();
             live.Clear();
         }

@@ -2,7 +2,7 @@ using EGamePlay;
 using EGamePlay.Combat;
 using GameLogic;
 
-static class Checks
+static partial class Checks
 {
     static void Require(bool condition, string message)
     {
@@ -11,6 +11,12 @@ static class Checks
 
     public static void Run()
     {
+        CheckOwnership();
+        CheckSettlement();
+        CheckEffects();
+        CheckNumericAndViews();
+        CheckSessions();
+        CheckReplay();
         var logic = typeof(BattleWorld).Assembly;
         Require(typeof(ECSNode).Assembly == logic, "EC and rules must use the shared battle sources");
         Require(logic.GetReferencedAssemblies().All(a => a.Name == "netstandard" ||
@@ -54,8 +60,9 @@ static class Checks
         CheckTeamPlayback(stats, skill);
         CheckLifecycle();
         CheckWavesAndPassives();
-        CheckSpace();
-        CheckStatus();
+        CheckHits();
+        CheckBuffs();
+        CheckPassives();
         CheckOpeningDuel();
         CheckWaveBattle();
         Console.WriteLine("Core checks passed");
@@ -85,6 +92,7 @@ static class Checks
     {
         var setup = StageRunner.Load(BattleConfigMapper.Waves);
         CheckMoveAndCast();
+        CheckMovementAndInterrupt();
         using (var timeout = new WaveBattle(1, setup, maxTicks: 1))
         {
             timeout.Advance(1.0 / setup.TickRate);

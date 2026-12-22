@@ -55,8 +55,15 @@ namespace EGamePlay.Combat
     /// </summary>
     public class FloatNumeric : Entity
     {
-        public float Value { get; private set; }
-        public float baseValue { get; private set; }
+        // Health retains integer units even beyond the precision of a float.
+        // Value/baseValue remain the legacy read-only projections for attribute UI.
+        private bool IsHealth => AttributeType == AttributeType.HealthPoint ||
+                                 AttributeType == AttributeType.HealthPointMax;
+        private int healthBase;
+        private float scalarBase, scalarValue;
+        public int IntegerValue { get; private set; }
+        public float Value => IsHealth ? IntegerValue : scalarValue;
+        public float baseValue => IsHealth ? healthBase : scalarBase;
         public float add { get; private set; }
         public float pctAdd { get; private set; }
         public float finalAdd { get; private set; }
@@ -67,48 +74,55 @@ namespace EGamePlay.Combat
 
         public override void Awake()
         {
-            baseValue = add = pctAdd = finalAdd = finalPctAdd = 0f;
+            healthBase = IntegerValue = 0;
+            scalarBase = scalarValue = add = pctAdd = finalAdd = finalPctAdd = 0f;
         }
 
-        public float SetBase(float value)
+        private static int HealthUnits(double value) => (int)System.Math.Clamp(value, 0d, int.MaxValue);
+
+        private float WriteBase(double value)
         {
-            baseValue = value;
+            if (IsHealth) healthBase = HealthUnits(value);
+            else scalarBase = (float)value;
             Update();
             return baseValue;
         }
 
-        public float AddBase(float value)
-        {
-            baseValue += value;
-            Update();
-            return baseValue;
-        }
+        public float SetBase(int value) => WriteBase(value);
+        public float SetBase(float value) => WriteBase(value);
+        public float AddBase(int value) => WriteBase(IsHealth ? (double)healthBase + value : scalarBase + value);
+        public float AddBase(float value) => WriteBase(IsHealth ? (double)healthBase + value : scalarBase + value);
 
-        public float MinusBase(float value)
-        {
-            baseValue -= value;
-            if (baseValue < 0) baseValue = 0;
-            Update();
-            return baseValue;
-        }
+        public float MinusBase(int value) =>
+            WriteBase(System.Math.Max(0, IsHealth ? (double)healthBase - value : scalarBase - value));
+        public float MinusBase(float value) =>
+            WriteBase(System.Math.Max(0, IsHealth ? (double)healthBase - value : scalarBase - value));
 
         public void AddModifier(ModifierType modifierType, FloatModifier modifier)
         {
             modifiers ??= new FloatModifierCollection[4];
             var group = modifiers[(int)modifierType] ??= new FloatModifierCollection();
-            var value = group.AddModifier(modifier);
-            if (modifierType == ModifierType.Add) add = value;
-            if (modifierType == ModifierType.PctAdd) pctAdd = value;
-            if (modifierType == ModifierType.FinalAdd) finalAdd = value;
-            if (modifierType == ModifierType.FinalPctAdd) finalPctAdd = value;
-            Update();
+            ApplyTotal(modifierType, group.AddModifier(modifier));
+        }
+
+        internal void SetModifierValue(ModifierType modifierType, FloatModifier modifier, float value)
+        {
+            if (modifier.Value == value) return;
+            modifier.Value = value;
+            var group = modifiers[(int)modifierType];
+            group.Update();
+            ApplyTotal(modifierType, group.TotalValue);
         }
 
         public void RemoveModifier(ModifierType modifierType, FloatModifier modifier)
         {
             var group = modifiers?[(int)modifierType];
             if (group == null) return;
-            var value = group.RemoveModifier(modifier);
+            ApplyTotal(modifierType, group.RemoveModifier(modifier));
+        }
+
+        private void ApplyTotal(ModifierType modifierType, float value)
+        {
             if (modifierType == ModifierType.Add) add = value;
             if (modifierType == ModifierType.PctAdd) pctAdd = value;
             if (modifierType == ModifierType.FinalAdd) finalAdd = value;
@@ -118,10 +132,16 @@ namespace EGamePlay.Combat
 
         public new void Update()
         {
-            var value1 = baseValue;
-            var value2 = (value1 + add) * (100 + pctAdd) / 100f;
-            var value3 = (value2 + finalAdd) * (100 + finalPctAdd) / 100f;
-            Value = value3;
+            if (IsHealth)
+            {
+                double adjusted = (healthBase + (double)add) * (100d + pctAdd) / 100d;
+                IntegerValue = HealthUnits((adjusted + finalAdd) * (100d + finalPctAdd) / 100d);
+            }
+            else
+            {
+                float adjusted = (scalarBase + add) * (100 + pctAdd) / 100f;
+                scalarValue = (adjusted + finalAdd) * (100 + finalPctAdd) / 100f;
+            }
             Parent.GetComponent<AttributeComponent>().OnNumericUpdate(this);
         }
     }

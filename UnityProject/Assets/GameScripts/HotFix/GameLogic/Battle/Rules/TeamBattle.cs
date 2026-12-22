@@ -17,6 +17,7 @@ namespace EGamePlay.Combat
         BattleLoop ITeamBattle.World => World;
         public int LeftAlive => left.Count;
         public int RightAlive => right.Count;
+        public DuelResult Result { get; private set; }
 
         public TeamBattle(int seed, int ticksPerSecond = 20, int maxTicks = 1200, bool captureViews = true)
         {
@@ -29,11 +30,14 @@ namespace EGamePlay.Combat
             World.AfterStep += CheckResult;
         }
 
-        public BattleActor Add(bool leftSide, ActorStats stats, SkillDefinition skill, int startDelayTicks = 0)
+        public BattleActor Add(bool leftSide, ActorStats stats, SkillDefinition skill, int startDelayTicks = 0) =>
+            AddWithSkill(leftSide, stats, World.PrepareSkill(skill), startDelayTicks);
+
+        internal BattleActor AddWithSkill(bool leftSide, ActorStats stats, SkillSpec skill, int startDelayTicks = 0)
         {
             if (startDelayTicks < 0) throw new ArgumentOutOfRangeException(nameof(startDelayTicks));
             var side = leftSide ? left : right;
-            var actor = World.Spawn(stats, skill);
+            var actor = World.SpawnWithSkill(stats, skill);
             var slot = actor.GetComponent<TimedSkillComponent>();
             actor.SetTeam(leftSide ? 1 : 2);
             slot.PrepareForTeamBattle();
@@ -91,8 +95,8 @@ namespace EGamePlay.Combat
 
         private void CheckResult()
         {
-            if (left.Count == 0 || right.Count == 0 || World.TickNumber >= maxTicks)
-                World.Finish();
+            Result = VictorySystem.Teams(left.Count, right.Count, World.TickNumber, maxTicks);
+            if (Result != DuelResult.Playing) World.Finish();
         }
 
         public void Dispose()
@@ -101,6 +105,7 @@ namespace EGamePlay.Combat
             left.Clear();
             right.Clear();
             ready.Clear();
+            nearby.Clear();
         }
     }
 }

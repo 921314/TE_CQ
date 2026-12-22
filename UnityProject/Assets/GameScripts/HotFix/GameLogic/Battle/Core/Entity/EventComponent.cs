@@ -10,14 +10,19 @@ namespace EGamePlay
 
         public SubscribeSubject DisposeWith(Entity owner)
         {
-            if (owner == null) throw new ArgumentNullException(nameof(owner));
-            if (owner.IsDisposed || owner.World != World)
+            try
+            {
+                if (owner == null) throw new ArgumentNullException(nameof(owner));
+                if (owner.IsDisposed || owner.World != World)
+                    throw new InvalidOperationException("Invalid subscription owner.");
+                owner.SetChild(this);
+                return this;
+            }
+            catch
             {
                 Dispose();
-                throw new InvalidOperationException("Invalid subscription owner.");
+                throw;
             }
-            owner.SetChild(this);
-            return this;
         }
 
         public void Dispose() => Destroy(this);

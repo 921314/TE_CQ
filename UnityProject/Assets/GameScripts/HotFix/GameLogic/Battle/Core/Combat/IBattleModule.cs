@@ -38,6 +38,13 @@ namespace EGamePlay.Combat
         public BuffDefinition[] Statuses;
     }
 
+    public enum BuffStackPolicy { Refresh, Stack, Replace }
+    public enum BuffSourceScope { Shared, PerSource }
+    public enum DispelType { None, Buff, Debuff }
+
+    [Flags]
+    public enum BuffTag { None = 0, Control = 1, PeriodicDamage = 2, Attribute = 4 }
+
     [Serializable]
     public struct BuffDefinition
     {
@@ -50,6 +57,17 @@ namespace EGamePlay.Combat
         public int Interval;
         public int PeriodicDamage;
         public int Delay;
+        public BuffStackPolicy StackPolicy;
+        public int MaxStacks;
+        public BuffSourceScope SourceScope;
+        public BuffTag Tags;
+        public BuffTag ImmuneTags;
+        public DispelType DispelType;
+
+        // Existing JSON and C# definitions omit MaxStacks. Zero means one for non-stacking statuses.
+        internal bool HasExtendedRules => StackPolicy != BuffStackPolicy.Refresh ||
+            SourceScope != BuffSourceScope.Shared || Tags != BuffTag.None ||
+            ImmuneTags != BuffTag.None || DispelType != DispelType.None;
     }
 
     // The host owns the clock and lifetime. The loaded module supplies the rules.

@@ -7,12 +7,13 @@ namespace EGamePlay.Combat
     {
         private BattleActor actor;
         private BattleWorld battle;
-        private SkillDefinition primary, casting;
+        private SkillSpec primary, casting;
         private BattlePoint aim;
         private Dictionary<int, long> cooldowns;
         private DamageEvent reusableHit;
         private CureEvent reusableCure;
         private bool resolving;
+        internal Action<SkillSpec, BattlePoint> Released;
 
         public static void Validate(SkillDefinition value)
         {
@@ -28,43 +29,49 @@ namespace EGamePlay.Combat
                 (value.ProjectileSpeed > 0 || value.AreaRadius > 0 || value.LineWidth > 0))
                 throw new ArgumentException("Allied effects require an explicit unit target.");
             if (value.Statuses == null) return;
-            foreach (var buff in value.Statuses)
-                if (buff.Id <= 0 || buff.Duration <= 0 || buff.Delay < 0 || buff.PeriodicDamage < 0 ||
-                    (buff.PeriodicDamage > 0 && buff.Interval < 1))
-                    throw new ArgumentException("Invalid status duration or interval.");
+            foreach (var buff in value.Statuses) ValidateBuff(buff);
+        }
+
+        internal static void ValidateBuff(BuffDefinition buff)
+        {
+            if (buff.Id <= 0 || buff.Duration <= 0 || buff.Delay < 0 || buff.PeriodicDamage < 0 ||
+                (buff.PeriodicDamage > 0 && buff.Interval < 1))
+                throw new ArgumentException("Invalid status duration or interval.");
+            if ((uint)buff.StackPolicy > (uint)BuffStackPolicy.Replace ||
+                (buff.StackPolicy == BuffStackPolicy.Stack ? buff.MaxStacks < 1 : buff.MaxStacks < 0 || buff.MaxStacks > 1))
+                throw new ArgumentException($"Buff {buff.Id}: invalid stack_policy or max_stacks.");
+            const BuffTag known = BuffTag.Control | BuffTag.PeriodicDamage | BuffTag.Attribute;
+            if ((uint)buff.SourceScope > (uint)BuffSourceScope.PerSource ||
+                (uint)buff.DispelType > (uint)DispelType.Debuff || ((buff.Tags | buff.ImmuneTags) & ~known) != 0)
+                throw new ArgumentException($"Buff {buff.Id}: invalid source_scope, dispel_type, tags or immune_tags.");
         }
 
         internal void PrepareForTeamBattle()
         {
             reusableHit = actor.AddChild<DamageEvent>();
-            if (primary.LifeStealPercent > 0) reusableCure = actor.AddChild<CureEvent>();
+            if (primary.NeedsCure) reusableCure = actor.AddChild<CureEvent>();
         }
 
         public override void Awake(object initData)
         {
             actor = GetEntity<BattleActor>();
             battle = (BattleWorld)actor.Battle;
-            primary = (SkillDefinition)initData;
+            primary = initData as SkillSpec ?? battle.PrepareSkill((SkillDefinition)initData);
         }
 
         internal bool TryCast(BattleActor target) => TryCast(target, target.Point, primary);
 
-        internal bool TryCast(BattleActor target, BattlePoint point, SkillDefinition skill)
+        internal bool TryCast(BattleActor target, BattlePoint point, SkillSpec skill)
         {
-            if (!actor.Alive || (actor.ControlMask & 4) != 0 || !Enable || TicksUntilHit > 0) return false;
-            bool friendly = skill.Heal > 0 || skill.Shield > 0;
-            if (target != null)
-            {
-                bool allied = target == actor || (actor.Team != 0 && actor.Team == target.Team);
-                if (allied != friendly) return false;
-            }
-            else if (friendly || (skill.AreaRadius == 0 && skill.LineWidth == 0 && skill.ProjectileSpeed == 0)) return false;
-            long reach = (long)skill.Range + (target?.Radius ?? 0);
-            if (skill.Range > 0 && actor.Point.DistanceSquared(point) > reach * reach) return false;
+            if (skill.IsPassive || !actor.Alive || (actor.ControlMask & 4) != 0 || !Enable || TicksUntilHit > 0) return false;
+            bool canAim = target == null
+                ? TargetSystem.CanAimAtPoint(actor.Point, point, skill)
+                : TargetSystem.CanAimAtUnit(actor, target, skill);
+            if (!canAim) return false;
             if (cooldowns != null && cooldowns.TryGetValue(skill.Id, out long next) && battle.TickNumber < next) return false;
-            if (casting.Id == skill.Id && CooldownRemainingTicks > 0) return false;
-            if (casting.Id != 0 && casting.Id != skill.Id && CooldownRemainingTicks > 0)
+            if (casting != null && CooldownRemainingTicks > 0)
             {
+                if (casting.Id == skill.Id) return false;
                 cooldowns ??= new Dictionary<int, long>();
                 cooldowns[casting.Id] = battle.TickNumber + CooldownRemainingTicks;
             }
@@ -78,10 +85,14 @@ namespace EGamePlay.Combat
         protected override void OnHit(BattleActor target)
         {
             if (!actor.Alive || (actor.ControlMask & 4) != 0) return;
-            battle.Launch(actor, target, target?.Point ?? aim, casting);
+            var point = target?.Point ?? aim;
+            var released = casting;
+            battle.Launch(actor, target, point, released);
+            Released?.Invoke(released, point);
         }
 
-        internal int Damage(BattleActor target, SkillDefinition skill, int percent, bool periodic)
+        internal int ResolveDamage(BattleActor target, DamageSource source, int amount, bool canCrit, int percent,
+            PassiveChain origin = null)
         {
             var hit = resolving ? null : reusableHit;
             hit ??= actor.AddChild<DamageEvent>();
@@ -90,11 +101,10 @@ namespace EGamePlay.Combat
             try
             {
                 hit.Target = target;
-                int amount = skill.FixedDamage + (int)Math.Ceiling(actor.Attributes.Attack.Value * skill.AttackScalePercent / 100.0);
-                hit.DamageSource = periodic ? DamageSource.Buff : amount > 0 ? DamageSource.Skill : DamageSource.Attack;
-                hit.Calculate(actor, amount, !periodic && !skill.DisableCrit);
-                hit.DamageValue = (int)Math.Ceiling(hit.DamageValue * percent / 100.0);
-                hit.Resolve(actor, actor.World);
+                hit.DamageSource = source;
+                hit.Calculate(actor, amount, canCrit);
+                hit.DamageValue = DamageEvent.RoundDamage((long)hit.DamageValue * percent / 100.0);
+                hit.Resolve(actor, actor.World, origin);
                 return hit.HealthDamage;
             }
             finally
@@ -122,9 +132,22 @@ namespace EGamePlay.Combat
             }
         }
 
+        internal void InspectState(Action<long, string, long> write)
+        {
+            write(actor.Id, "Skill", casting?.Id ?? 0);
+            write(actor.Id, "Windup", TicksUntilHit);
+            write(actor.Id, "Cooldown", CooldownRemainingTicks);
+            if (cooldowns == null) return;
+            var ids = new List<int>(cooldowns.Keys);
+            ids.Sort();
+            foreach (int id in ids) write(actor.Id, $"CooldownEnd[{id}]", cooldowns[id]);
+        }
+
         public override void OnDestroy()
         {
             base.OnDestroy();
+            Released = null;
+            primary = casting = null;
             Entity.Destroy(reusableHit);
             Entity.Destroy(reusableCure);
         }

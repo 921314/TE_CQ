@@ -1,6 +1,62 @@
 using System.Text.Json;
 using EGamePlay.Combat;
 
+if (args.Length == 1 && args[0] == "--passives")
+{
+    Checks.CheckPassives();
+    return 0;
+}
+
+if (args.Length == 1 && args[0] == "--buffs")
+{
+    Checks.CheckBuffs();
+    return 0;
+}
+
+if (args.Length == 1 && args[0] == "--hits")
+{
+    Checks.CheckHits();
+    return 0;
+}
+
+if (args.Length == 1 && args[0] == "--effects")
+{
+    Checks.CheckEffects(checkCurrentTables: true);
+    return 0;
+}
+
+if (args.Length >= 1 && args[0] == "--replay")
+{
+    if (args.Length > 3)
+    {
+        Console.Error.WriteLine("Usage: --replay [recording.json [bytes-directory]]");
+        return 2;
+    }
+    try
+    {
+        if (args.Length == 1) Checks.CheckReplay();
+        else StageRunner.PlayRecording(args[1], args.Length == 3 ? args[2] : null);
+    }
+    catch (Exception error)
+    {
+        Console.Error.WriteLine($"Replay: {error.Message}");
+        return 1;
+    }
+    return 0;
+}
+
+if (args.Length == 1 && args[0] == "--ownership")
+{
+    Checks.CheckOwnership();
+    return 0;
+}
+
+if (args.Length == 1 && args[0] == "--wave-bench")
+{
+    Checks.BenchmarkWaves();
+    return 0;
+}
+
 if (args.Length >= 1 && args[0] == "--stage")
 {
     if (args.Length < 2 || args.Length > 3 || !int.TryParse(args[1], out int id))
@@ -37,7 +93,7 @@ if (army) args = args[1..];
 int rounds = army ? 1000 : 10000;
 if (args.Length > 2 || (args.Length > 0 && (!int.TryParse(args[0], out rounds) || rounds < (army ? 2 : 1))))
 {
-    Console.Error.WriteLine("Usage: Simulator [rounds] [duel.json] | --army|--spatial [totalUnits] [duel.json] | --waves | --skills | --stage stageId [bytes-directory]");
+    Console.Error.WriteLine("Usage: Simulator [rounds] [duel.json] | --army|--spatial [totalUnits] [duel.json] | --waves | --wave-bench | --ownership | --replay | --skills | --effects | --hits | --buffs | --passives | --stage stageId [bytes-directory]");
     return 2;
 }
 

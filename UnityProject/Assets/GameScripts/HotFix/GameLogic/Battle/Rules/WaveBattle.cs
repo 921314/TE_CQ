@@ -4,228 +4,248 @@ namespace EGamePlay.Combat
 {
     // All input is sampled at tick boundaries. A cast pressed during a normal
     // attack's wind-up is buffered once and resolved against a live target.
-    public sealed class WaveBattle : IBattleSession
+    public sealed class WaveBattle : BattleSession
     {
         private readonly BattleSetup setup;
-        private WaveSetup currentWave;
-        private SkillDefinition Blast => setup.ActiveSkill;
-        // Fan out instead of converging on the same point in front of the hero.
-        private static readonly BattlePoint[] AttackSlots =
-        {
-            new BattlePoint(45, -50), new BattlePoint(45, 50),
-            new BattlePoint(-45, -50), new BattlePoint(-45, 50)
-        };
-        private readonly BattleWorld world;
+        private readonly SkillSpec blast;
         private readonly BattleActor player;
-        private readonly DuelFighter[] enemies;
+        private readonly SpawnSystem enemies;
+        private readonly TargetSystem targets;
+        private readonly BattleAISystem enemyAI;
         private readonly int maxTicks;
+        private readonly int seed;
+        private readonly BattleInputs inputs;
+        private readonly string configId;
+        private readonly int rulesVersion;
         private BattlePoint move;
+        private BattlePoint lastSample;
         private bool castRequested;
-        private long nextWaveAt;
-        private int approachSide;
+        private long nextBlastAt;
 
-        public DuelFighter Hero { get; private set; }
-        public DuelFighter Monster { get; private set; }
-        public DuelResult Result { get; private set; }
-        public long Tick => world.TickNumber;
-        public int Wave { get; private set; }
-        public int LivingEnemies { get; private set; }
-        public int Kills { get; private set; }
+        public int Wave => enemies.Wave;
+        public int LivingEnemies => enemies.Living;
+        public int Kills => enemies.Kills;
         public int Casts { get; private set; }
+        public bool IsReplay => inputs.Replaying;
+        public event Action<WaveBattle> TickCompleted;
         public BattlePoint BlastCenter { get; private set; }
         public long BlastTick { get; private set; } = -1;
-        public int BlastRadius => Blast.AreaRadius;
-        public int CooldownTicks => Casts == 0 ? 0 :
-            (int)Math.Max(0, BlastTick - Blast.HitDelayTicks + Blast.CooldownTicks - Tick);
-        public int WaveWaitTicks => (int)Math.Max(0, nextWaveAt - Tick);
-        public bool CanCast => Result == DuelResult.Playing && Speed > 0 && LivingEnemies > 0 &&
-                               !castRequested && CooldownTicks == 0 && InBlastRange();
-        public double Speed
+        public int BlastRadius => blast?.AreaRadius ?? 0;
+        public int CooldownTicks => (int)Math.Max(0, nextBlastAt - Tick - 1);
+        public int WaveWaitTicks => (int)Math.Max(0, enemies.NextWaveAt - Tick);
+        public bool CanCast => blast != null && !IsReplay && Result == DuelResult.Playing && Speed > 0 && LivingEnemies > 0 &&
+                               !castRequested && !inputs.CastQueued && CooldownTicks == 0 &&
+                               TargetSystem.CanAimAtPoint(Hero.Position, Monster.Position, blast);
+
+        protected override void OnPaused() => ClearInput();
+
+        public WaveBattle(int seed, BattleSetup setup, int? maxTicks = null)
+            : this(seed, setup, maxTicks, null) { }
+
+        public static WaveBattle Replay(BattleSetup setup, BattleReplay recording)
         {
-            get => world.Speed;
-            set
+            if (recording == null) throw new ArgumentNullException(nameof(recording));
+            return new WaveBattle(recording.Seed, setup, recording.MaxTicks, recording);
+        }
+
+        private WaveBattle(int seed, BattleSetup setup, int? maxTicks, BattleReplay recording)
+            : base(new BattleWorld(seed, setup.TickRate, captureViews: true))
+        {
+            this.setup = setup;
+            this.seed = seed;
+            this.maxTicks = maxTicks ?? setup.MaxTicks;
+            try
             {
-                world.Speed = value;
-                if (value == 0) ClearInput();
+                if (this.maxTicks < 1) throw new ArgumentOutOfRangeException(nameof(maxTicks));
+                configId = BattleReplay.Fingerprint(setup, out rulesVersion);
+                enemies = new SpawnSystem(world, setup);
+                targets = new TargetSystem(enemies);
+                enemyAI = new BattleAISystem(setup);
+                player = SpawnSystem.Spawn(world, setup.Hero, 1, setup.Start);
+                blast = setup.ActiveSpec;
+                recording?.Validate(setup, player.Id, configId, rulesVersion);
+                inputs = new BattleInputs(player.Id, recording);
+                player.GetComponent<TimedSkillComponent>().Released = OnReleased;
+                Hero = new DuelFighter(player);
+                enemies.TrySpawn(Tick, player.Point);
+                AfterFrame();
+                world.BeforeStep += IssueOrders;
+                world.AfterStep += ResolveWave;
+                world.ActorDied += enemies.OnDeath;
+                world.ActorDied += targets.OnDeath;
+            }
+            catch
+            {
+                world.Dispose();
+                throw;
             }
         }
 
-        public WaveBattle(int seed, BattleSetup setup, int? maxTicks = null)
+        public DuelFighter EnemyAt(int slot) => enemies.SnapshotAt(slot);
+
+        public bool IsFrozen(int slot)
         {
-            this.setup = setup;
-            this.maxTicks = maxTicks ?? setup.MaxTicks;
-            if (this.maxTicks < 1) throw new ArgumentOutOfRangeException(nameof(maxTicks));
-            enemies = new DuelFighter[setup.MaxEnemies];
-            world = new BattleWorld(seed, setup.TickRate, captureViews: true);
-            var hero = setup.Hero;
-            player = world.Spawn(hero.Stats, hero.Attack);
-            player.SetTeam(1);
-            world.Space.Place(player, setup.Start, hero.Radius, hero.Speed);
-            Hero = new DuelFighter(player);
-            SpawnWave();
-            world.BeforeStep += IssueOrders;
-            world.AfterStep += ResolveWave;
+            var enemy = enemies.ActiveAt(slot);
+            return enemy != null && (enemy.ControlMask & 6) == 6;
         }
-
-        public DuelFighter EnemyAt(int slot) => enemies[slot];
-
-        public bool IsFrozen(int slot) => world.TryGetActor(enemies[slot].Id, out var actor) &&
-            (actor.ControlMask & 6) == 6;
-
-        private bool InBlastRange() => Blast.Range == 0 ||
-            Hero.Position.DistanceSquared(Monster.Position) <= (long)Blast.Range * Blast.Range;
 
         public void SetMove(int x, int y)
         {
-            if (Speed == 0 || Result != DuelResult.Playing) return;
+            if (IsReplay || Speed == 0 || Result != DuelResult.Playing) return;
             var direction = new BattlePoint(Math.Clamp(x, -100, 100), Math.Clamp(y, -100, 100));
-            move = default(BattlePoint).Towards(direction, 100);
+            direction = default(BattlePoint).Towards(direction, 100);
+            if (direction.DistanceSquared(lastSample) == 0) return;
+            lastSample = direction;
+            var type = direction.X == 0 && direction.Y == 0 ? BattleCommandType.Stop : BattleCommandType.Move;
+            inputs.Enqueue(Tick + 1, type, direction);
+        }
+
+        public bool SelectTarget(long actorId)
+        {
+            if (IsReplay || Speed == 0 || Result != DuelResult.Playing) return false;
+            if (!targets.CanSelect(actorId)) return false;
+            inputs.Enqueue(Tick + 1, BattleCommandType.SelectTarget, target: actorId);
+            return true;
         }
 
         public bool RequestBlast()
         {
             if (!CanCast) return false;
-            castRequested = true;
+            inputs.Enqueue(Tick + 1, BattleCommandType.Cast, skill: blast.Id);
             return true;
         }
 
         public void ClearInput()
         {
-            move = default;
+            if (IsReplay || Result != DuelResult.Playing) return;
+            lastSample = move = default;
             castRequested = false;
+            inputs.Enqueue(Tick + 1, BattleCommandType.ClearInput);
         }
 
-        private void SpawnWave()
+        public BattleReplay CaptureReplay() => new BattleReplay
         {
-            nextWaveAt = 0;
-            Wave++;
-            approachSide = player.Point.X <= 0 ? 1 : -1;
-            currentWave = setup.Waves[Wave - 1];
-            var unit = currentWave.Enemy;
-            LivingEnemies = currentWave.Count;
-            Array.Clear(enemies, 0, enemies.Length);
-            for (int i = 0; i < LivingEnemies; i++)
+            RulesVersion = rulesVersion, StageId = setup.StageId, Seed = seed,
+            TickRate = setup.TickRate, MaxTicks = maxTicks, ConfigId = configId, Commands = inputs.Capture()
+        };
+
+        private void ReadCommands()
+        {
+            while (inputs.TryRead(Tick, out var command))
             {
-                var enemy = world.Spawn(unit.Stats, unit.Attack);
-                enemy.SetTeam(2);
-                int x = currentWave.SpawnX * approachSide;
-                int y = LivingEnemies == 1 ? currentWave.MinY :
-                    currentWave.MinY + (int)(((long)currentWave.MaxY - currentWave.MinY) * i / (LivingEnemies - 1));
-                world.Space.Place(enemy, new BattlePoint(x, y), unit.Radius, unit.Speed);
-                enemies[i] = new DuelFighter(enemy);
+                switch (command.Type)
+                {
+                    case BattleCommandType.Move: move = new BattlePoint(command.X, command.Y); break;
+                    case BattleCommandType.Stop: move = default; break;
+                    case BattleCommandType.Cast: castRequested = true; break;
+                    case BattleCommandType.SelectTarget: targets.Select(command.TargetId); break;
+                    case BattleCommandType.ClearInput:
+                        move = default;
+                        castRequested = false;
+                        break;
+                }
             }
-            SelectTarget();
+        }
+
+        private void OnReleased(SkillSpec skill, BattlePoint center)
+        {
+            if (skill != blast) return;
+            BlastCenter = center;
+            BlastTick = Tick;
+            Casts++;
         }
 
         private void IssueOrders()
         {
-            if (nextWaveAt != 0 && Tick >= nextWaveAt) SpawnWave();
+            enemies.TrySpawn(Tick, player.Point);
+            ReadCommands();
             if (move.X == 0 && move.Y == 0) world.Space.Stop(player);
-            else
-            {
-                int x = player.Point.X + (int)Math.Round(move.X * (setup.Hero.Speed / 100.0));
-                int y = player.Point.Y + (int)Math.Round(move.Y * (setup.Hero.Speed / 100.0));
-                world.Space.MoveTo(player, new BattlePoint(
-                    Math.Clamp(x, -setup.HalfWidth, setup.HalfWidth), Math.Clamp(y, -setup.HalfHeight, setup.HalfHeight)));
-            }
+            else world.Space.MoveByInput(player, move, setup.HalfWidth, setup.HalfHeight);
 
-            BattleActor closest = null;
-            long best = long.MaxValue;
-            for (int i = 0; i < enemies.Length; i++)
-            {
-                if (!world.TryGetActor(enemies[i].Id, out var enemy)) continue;
-                long distance = enemy.Point.DistanceSquared(player.Point);
-                if (distance < best)
-                {
-                    best = distance;
-                    closest = enemy;
-                }
-                var slot = AttackSlots[i % AttackSlots.Length];
-                int reach = currentWave.Enemy.Attack.Range + player.Radius;
-                if (i >= AttackSlots.Length)
-                {
-                    double angle = i * 2.399963229728653;
-                    slot = new BattlePoint((int)(reach * Math.Cos(angle)), (int)(reach * Math.Sin(angle)));
-                }
-                slot = default(BattlePoint).Towards(slot, reach - 1);
-                var destination = new BattlePoint(
-                    Math.Clamp(player.Point.X + slot.X * approachSide, -setup.HalfWidth - enemy.Radius, setup.HalfWidth + enemy.Radius),
-                    Math.Clamp(player.Point.Y + slot.Y, -setup.HalfHeight - enemy.Radius, setup.HalfHeight + enemy.Radius));
-                if (enemy.Point.DistanceSquared(destination) > 0) world.Space.MoveTo(enemy, destination);
-                else world.Space.Stop(enemy);
-                if (distance <= (long)reach * reach) world.TryCast(enemy, player);
-            }
-            if (closest == null) return;
+            enemyAI.IssueOrders(world, enemies, player);
+            int slot = targets.FindSlot(player.Point);
+            if (slot < 0) return;
+            var target = enemies.ActiveAt(slot);
             if (!castRequested)
             {
-                world.TryCast(player, closest);
+                world.TryCast(player, target);
                 return;
             }
-            if (Blast.Range > 0 && best > (long)Blast.Range * Blast.Range)
+            if (blast == null || !TargetSystem.CanAimAtPoint(player.Point, target.Point, blast))
             {
                 castRequested = false;
                 return;
             }
-            if (!world.TryCastAt(player, closest.Point, Blast)) return;
+            if (!world.TryCastAtSpec(player, target.Point, blast)) return;
             castRequested = false;
-            BlastCenter = closest.Point;
-            BlastTick = Tick + Blast.HitDelayTicks - 1;
-            Casts++;
+            nextBlastAt = Tick + blast.CooldownTicks;
         }
 
         private void ResolveWave()
         {
-            int remaining = world.ActiveActors - (player.Alive ? 1 : 0);
-            Kills += LivingEnemies - remaining;
-            LivingEnemies = remaining;
-            if (!player.Alive) Result = DuelResult.Defeat;
-            else if (remaining == 0 && Wave == setup.Waves.Count) Result = DuelResult.Victory;
-            else if (Tick >= maxTicks) Result = DuelResult.Draw;
-            else if (remaining == 0 && nextWaveAt == 0)
+            Result = VictorySystem.Waves(player.Alive, LivingEnemies, enemies.LastWave, Tick, maxTicks);
+            if (Result != DuelResult.Playing) world.Finish();
+            else if (LivingEnemies == 0)
             {
                 castRequested = false;
-                nextWaveAt = Tick + Math.Max(1, currentWave.GapTicks);
+                enemies.ScheduleNext(Tick);
             }
-            if (Result != DuelResult.Playing) world.Finish();
+            TickCompleted?.Invoke(this);
         }
 
-        public bool Advance(double elapsedSeconds)
+        protected override void ApplyEnemyChange(BattleViewChange change) => enemies.Apply(change);
+
+        protected override void AfterFrame()
         {
-            if (world.Advance(elapsedSeconds, maxSteps: 16) == 0) return false;
-            var changes = world.Views;
-            for (int i = 0; i < changes.Count; i++)
-            {
-                var change = changes[i];
-                if (change.ActorId == Hero.Id) Hero = new DuelFighter(Hero, change);
-                else
-                {
-                    for (int slot = 0; slot < enemies.Length; slot++)
-                    {
-                        if (enemies[slot].Id != change.ActorId) continue;
-                        enemies[slot] = new DuelFighter(enemies[slot], change);
-                        break;
-                    }
-                }
-            }
-            changes.Clear();
-            SelectTarget();
-            return true;
+            int slot = targets.FindSlot(Hero.Position);
+            Monster = slot < 0 ? default : enemies.SnapshotAt(slot);
         }
 
-        private void SelectTarget()
+        // Called by replay diagnostics at the end of each logic tick, before
+        // rendering can merge multiple snapshots. No tracing work on normal frames.
+        public void InspectState(Action<long, string, long> write)
         {
-            Monster = default;
-            long best = long.MaxValue;
-            foreach (var enemy in enemies)
+            write(0, "Tick", Tick);
+            write(0, "Wave", Wave);
+            write(0, "Kills", Kills);
+            write(0, "LivingEnemies", LivingEnemies);
+            write(0, "Result", (int)Result);
+            write(0, "CriticalState", world.CriticalState);
+            write(0, "Selected", targets.SelectedId);
+            write(0, "InputX", move.X);
+            write(0, "InputY", move.Y);
+            write(0, "NextWave", enemies.NextWaveAt);
+            write(0, "BlastTick", BlastTick);
+            write(0, "NextBlast", nextBlastAt);
+            write(0, "CastBuffered", castRequested ? 1 : 0);
+            write(0, "SkillCasts", Casts);
+            WriteActor(player, write);
+            for (int i = 0; i < enemies.Current.Count; i++)
             {
-                if (enemy.Health <= 0) continue;
-                long distance = Hero.Position.DistanceSquared(enemy.Position);
-                if (distance >= best) continue;
-                best = distance;
-                Monster = enemy;
+                var enemy = enemies.ActiveAt(i);
+                if (enemy != null) WriteActor(enemy, write);
             }
+            world.InspectEffects(write);
+            world.InspectPassives(write);
         }
 
-        public void Dispose() => world.Dispose();
+        private static void WriteActor(BattleActor actor, Action<long, string, long> write)
+        {
+            long id = actor.Id;
+            write(id, "HP", actor.CurrentHealth.Value);
+            write(id, "Shield", actor.Shield);
+            write(id, "X", actor.Point.X);
+            write(id, "Y", actor.Point.Y);
+            write(id, "Control", actor.ControlMask);
+            if (actor.TryGet(out TimedSkillComponent skill)) skill.InspectState(write);
+            if (actor.TryGet(out CombatStatuses statuses)) statuses.InspectState(write);
+            if (actor.TryGet(out PassiveComponent passives)) passives.InspectState(write);
+        }
+
+        protected override void OnClose()
+        {
+            TickCompleted = null;
+            enemies.Clear();
+        }
     }
 }

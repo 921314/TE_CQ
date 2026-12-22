@@ -30,6 +30,7 @@ namespace EGamePlay
         private readonly Func<Entity, IEntityView> createView;
         private long nextId;
         private int dispatchDepth;
+        internal bool HasBattleDriver { get; set; }
         private bool dirty;
         internal bool EnterDispatch()
         {
@@ -65,7 +66,12 @@ namespace EGamePlay
             if (Instance == null)
             {
                 Instance = new ECSNode(Environment.TickCount, viewFactory);
-                Instance.View = viewFactory?.Invoke(Instance);
+                try { Instance.View = viewFactory?.Invoke(Instance); }
+                catch
+                {
+                    Destroy();
+                    throw;
+                }
             }
             return Instance;
         }
@@ -74,7 +80,7 @@ namespace EGamePlay
 
         internal Entity CreateEntity(Type type, long id = 0)
         {
-            if (IsDisposed) throw new ObjectDisposedException(nameof(ECSNode));
+            if (IsDisposed || Destroying) throw new ObjectDisposedException(nameof(ECSNode));
             var entity = (Entity)Activator.CreateInstance(type);
             entity.World = this;
             entity.InstanceId = this == Instance ? IdFactory.NewInstanceId() : ++nextId;
@@ -86,8 +92,28 @@ namespace EGamePlay
             }
             entity.WorldSlot = instances.Count;
             instances.Add(entity);
-            entity.View = createView?.Invoke(entity);
-            return entity;
+            try
+            {
+                entity.View = createView?.Invoke(entity);
+                return entity;
+            }
+            catch
+            {
+                Entity.Destroy(entity);
+                throw;
+            }
+        }
+
+        // RemoveChild detaches ownership without destroying an entity. The world
+        // still owns any detached trees when its normal child teardown completes.
+        internal void DestroyDetached()
+        {
+            foreach (var group in Entities.Values)
+            {
+                if (group.Count == 0) continue;
+                foreach (var orphan in group.ToArray())
+                    if (orphan.Parent == null) Entity.Destroy(orphan);
+            }
         }
 
         public static void Destroy()

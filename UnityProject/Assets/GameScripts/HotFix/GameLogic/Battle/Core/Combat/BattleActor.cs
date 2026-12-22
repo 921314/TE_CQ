@@ -62,23 +62,32 @@ namespace EGamePlay.Combat
 
         public SubscribeSubject ListenActionPoint(ActionPointType point, Action<Entity> listener, Entity lifetime)
         {
-            if (listener == null || IsDisposed || lifetime == null || lifetime.IsDisposed || lifetime.World != World)
+            if (listener == null || IsDisposed || Destroying || lifetime == null || lifetime.IsDisposed ||
+                lifetime.Destroying || lifetime.World != World)
                 throw new ArgumentException("Invalid listener lifetime.", nameof(lifetime));
             var handle = AddChild<SubscribeSubject>();
             Action<Entity> bound = value => listener(value);
-            ListenActionPoint(point, bound);
             SubscribeSubject guard = null;
-            if (lifetime != this)
-            {
-                guard = lifetime.AddChild<SubscribeSubject>();
-                guard.Detach = _ => handle.Dispose();
-            }
             handle.Detach = _ =>
             {
                 UnListenActionPoint(point, bound);
                 guard?.Dispose();
             };
-            return handle;
+            try
+            {
+                ListenActionPoint(point, bound);
+                if (lifetime != this)
+                {
+                    guard = lifetime.AddChild<SubscribeSubject>();
+                    guard.Detach = _ => handle.Dispose();
+                }
+                return handle;
+            }
+            catch
+            {
+                handle.Dispose();
+                throw;
+            }
         }
 
         public void UnListenActionPoint(ActionPointType point, Action<Entity> listener)

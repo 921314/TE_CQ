@@ -4,6 +4,7 @@ namespace EGamePlay.Combat
     public sealed class BattleRandom
     {
         private uint state;
+        internal uint State => state;
 
         public BattleRandom(int seed) => state = seed == 0 ? 1u : unchecked((uint)seed);
 

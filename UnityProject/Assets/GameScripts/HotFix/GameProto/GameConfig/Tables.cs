@@ -138,6 +138,48 @@ public partial class Tables
             m_TbBattleWave.ResolveRef(this);
         }
     }
+    /// <summary>
+    /// 技能效果
+    /// </summary>
+    private battle.TbBattleSkillEffect m_TbBattleSkillEffect;
+    public battle.TbBattleSkillEffect TbBattleSkillEffect 
+    {
+        get
+        {
+            if (m_TbBattleSkillEffect == null)
+            {
+                m_TbBattleSkillEffect = new battle.TbBattleSkillEffect(defaultLoader("battle_tbbattleskilleffect"));
+                m_TbBattleSkillEffect.ResolveRef(this);
+            }
+            return m_TbBattleSkillEffect;
+        }
+        set
+        {
+            m_TbBattleSkillEffect = value;
+            m_TbBattleSkillEffect.ResolveRef(this);
+        }
+    }
+    /// <summary>
+    /// 单位被动技能
+    /// </summary>
+    private battle.TbBattlePassive m_TbBattlePassive;
+    public battle.TbBattlePassive TbBattlePassive 
+    {
+        get
+        {
+            if (m_TbBattlePassive == null)
+            {
+                m_TbBattlePassive = new battle.TbBattlePassive(defaultLoader("battle_tbbattlepassive"));
+                m_TbBattlePassive.ResolveRef(this);
+            }
+            return m_TbBattlePassive;
+        }
+        set
+        {
+            m_TbBattlePassive = value;
+            m_TbBattlePassive.ResolveRef(this);
+        }
+    }
 
     #endregion
 

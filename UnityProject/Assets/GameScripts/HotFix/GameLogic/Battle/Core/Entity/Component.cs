@@ -11,6 +11,7 @@ namespace EGamePlay
         //public List<long> EntityChildren { get; private set; } = new List<long>();
         public virtual bool DefaultEnable { get; set; } = true;
         private bool enable = false;
+        private List<SubscribeSubject> subscriptions;
         public bool Enable
         {
             set
@@ -90,6 +91,11 @@ namespace EGamePlay
             if (entity.IsDisposed) return;
             entity.IsDisposed = true;
             entity.Entity.World.ScheduleCompaction();
+            if (entity.subscriptions != null)
+            {
+                foreach (var handle in entity.subscriptions) handle.Dispose();
+                entity.subscriptions.Clear();
+            }
             try
             {
                 entity.Enable = false;
@@ -117,12 +123,22 @@ namespace EGamePlay
 
         public void Subscribe<T>(Action<T> action) where T : class
         {
-            Entity.Subscribe(action);
+            if (IsDisposed) throw new ObjectDisposedException(GetType().Name);
+            subscriptions ??= new List<SubscribeSubject>();
+            subscriptions.Add(Entity.Subscribe(action));
         }
 
         public void UnSubscribe<T>(Action<T> action) where T : class
         {
-            Entity.UnSubscribe(action);
+            if (subscriptions == null) return;
+            for (int i = 0; i < subscriptions.Count; i++)
+            {
+                var handle = subscriptions[i];
+                if (!Equals(handle.Handler, action)) continue;
+                subscriptions.RemoveAt(i);
+                handle.Dispose();
+                return;
+            }
         }
 
         //public Entity AddChild(Type entityType)

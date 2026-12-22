@@ -80,6 +80,19 @@ namespace EGamePlay.Combat
 
         public void Stop(BattleActor actor) => actor.Moving = false;
 
+        private static int StepDistance(BattleActor actor) =>
+            (int)Math.Clamp(Math.Round((double)actor.MovementPerTick * actor.Attributes.MoveSpeed.Value), 0d, int.MaxValue);
+
+        // A stick supplies a direction and magnitude, not a base-speed waypoint.
+        internal void MoveByInput(BattleActor actor, BattlePoint input, int halfWidth, int halfHeight)
+        {
+            int step = StepDistance(actor);
+            long x = actor.Point.X + (long)Math.Round(input.X * (step / 100.0));
+            long y = actor.Point.Y + (long)Math.Round(input.Y * (step / 100.0));
+            MoveTo(actor, new BattlePoint((int)Math.Clamp(x, -halfWidth, halfWidth),
+                (int)Math.Clamp(y, -halfHeight, halfHeight)));
+        }
+
         public BattleActor At(int index) => actors[index];
 
         public void Line(BattleActor source, BattlePoint end, int width, List<BattleActor> results)
@@ -114,7 +127,7 @@ namespace EGamePlay.Combat
             foreach (var actor in actors)
             {
                 if (!actor.Moving || !actor.Alive || (actor.ControlMask & 2) != 0) continue;
-                int step = (int)Math.Round(actor.MovementPerTick * actor.Attributes.MoveSpeed.Value);
+                int step = StepDistance(actor);
                 if (step <= 0) continue;
                 var next = actor.Point.Towards(actor.Destination, step);
                 if (next.DistanceSquared(actor.Destination) == 0) actor.Moving = false;

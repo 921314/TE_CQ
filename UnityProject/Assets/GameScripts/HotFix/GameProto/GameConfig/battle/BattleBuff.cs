@@ -29,6 +29,13 @@ public sealed partial class BattleBuff : Luban.BeanBase
         Interval = _buf.ReadInt();
         Dot = _buf.ReadInt();
         Delay = _buf.ReadInt();
+        AttackFlat = _buf.ReadInt();
+        StackPolicy = _buf.ReadString();
+        MaxStacks = _buf.ReadInt();
+        SourceScope = _buf.ReadString();
+        Tags = _buf.ReadInt();
+        ImmuneTags = _buf.ReadInt();
+        DispelType = _buf.ReadString();
     }
 
     public static BattleBuff DeserializeBattleBuff(ByteBuf _buf)
@@ -76,6 +83,34 @@ public sealed partial class BattleBuff : Luban.BeanBase
     /// 延迟帧数
     /// </summary>
     public readonly int Delay;
+    /// <summary>
+    /// 固定加攻
+    /// </summary>
+    public readonly int AttackFlat;
+    /// <summary>
+    /// 叠层策略
+    /// </summary>
+    public readonly string StackPolicy;
+    /// <summary>
+    /// 层数上限
+    /// </summary>
+    public readonly int MaxStacks;
+    /// <summary>
+    /// 来源范围
+    /// </summary>
+    public readonly string SourceScope;
+    /// <summary>
+    /// 标签位 &#183; 1控制 2持续伤害 4属性
+    /// </summary>
+    public readonly int Tags;
+    /// <summary>
+    /// 免疫标签位
+    /// </summary>
+    public readonly int ImmuneTags;
+    /// <summary>
+    /// 驱散类型
+    /// </summary>
+    public readonly string DispelType;
    
     public const int __ID__ = -1008762815;
     public override int GetTypeId() => __ID__;
@@ -97,6 +132,13 @@ public sealed partial class BattleBuff : Luban.BeanBase
         + "interval:" + Interval + ","
         + "dot:" + Dot + ","
         + "delay:" + Delay + ","
+        + "attackFlat:" + AttackFlat + ","
+        + "stackPolicy:" + StackPolicy + ","
+        + "maxStacks:" + MaxStacks + ","
+        + "sourceScope:" + SourceScope + ","
+        + "tags:" + Tags + ","
+        + "immuneTags:" + ImmuneTags + ","
+        + "dispelType:" + DispelType + ","
         + "}";
     }
 }

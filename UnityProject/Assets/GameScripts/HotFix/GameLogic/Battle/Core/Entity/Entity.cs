@@ -19,6 +19,7 @@ namespace EGamePlay
         public long InstanceId { get; set; }
         private Entity parent;
         private bool destroying;
+        internal bool Destroying => destroying;
         internal int WorldSlot = -1;
         private int childSlot, typeSlot;
         public Entity Parent { get { return parent; } }
@@ -87,10 +88,16 @@ namespace EGamePlay
                     var child = Children[Children.Count - 1];
                     if (child.destroying || child.IsDisposed) RemoveChild(child);
                     else Destroy(child);
+                    if (Children.Count != 0 && Children[Children.Count - 1] == child)
+                    {
+                        Children.RemoveAt(Children.Count - 1);
+                        World.ErrorLog(new InvalidOperationException($"Orphaned child index {child.Id} during teardown."));
+                    }
                 }
-                Children.Clear();
-                Type2Children.Clear();
             }
+            Id2Children.Clear();
+            Type2Children.Clear();
+            if (this == World) World.DestroyDetached();
 
             Parent?.RemoveChild(this);
             foreach (var component in Components.Values)
@@ -129,24 +136,11 @@ namespace EGamePlay
             return entity != null;
         }
 
-        public T AddComponent<T>() where T : Component
-        {
-            if (IsDisposed || destroying) throw new ObjectDisposedException(GetType().Name);
-            var component = Activator.CreateInstance<T>();
-            component.Entity = this;
-            component.IsDisposed = false;
-            Components.Add(typeof(T), component);
-            World.AllComponents.Add(component);
-            if (EnableLog) World.DebugLog?.Invoke($"{GetType().Name}->AddComponent, {typeof(T).Name}");
-            component.Awake();
-            component.Setup();
-            View?.OnAddComponent(component);
-            //OnAddComponentAction?.Invoke((component));
-            component.Enable = component.DefaultEnable;
-            return component;
-        }
+        public T AddComponent<T>() where T : Component => InitializeComponent<T>(null, false);
 
-        public T AddComponent<T>(object initData) where T : Component
+        public T AddComponent<T>(object initData) where T : Component => InitializeComponent<T>(initData, true);
+
+        private T InitializeComponent<T>(object initData, bool hasData) where T : Component
         {
             if (IsDisposed || destroying) throw new ObjectDisposedException(GetType().Name);
             var component = Activator.CreateInstance<T>();
@@ -154,13 +148,37 @@ namespace EGamePlay
             component.IsDisposed = false;
             Components.Add(typeof(T), component);
             World.AllComponents.Add(component);
-            if (EnableLog) World.DebugLog?.Invoke($"{GetType().Name}->AddComponent, {typeof(T).Name} initData={initData}");
-            component.Awake(initData);
-            component.Setup(initData);
-            View?.OnAddComponent(component);
-            //OnAddComponentAction?.Invoke((component));
-            component.Enable = component.DefaultEnable;
-            return component;
+            bool notified = false;
+            try
+            {
+                if (EnableLog) World.DebugLog?.Invoke($"{GetType().Name}->AddComponent, {typeof(T).Name}");
+                if (hasData) component.Awake(initData);
+                else component.Awake();
+                if (component.IsDisposed) throw new ObjectDisposedException(typeof(T).Name);
+                if (hasData) component.Setup(initData);
+                else component.Setup();
+                if (component.IsDisposed) throw new ObjectDisposedException(typeof(T).Name);
+                notified = View != null;
+                View?.OnAddComponent(component);
+                if (component.IsDisposed) throw new ObjectDisposedException(typeof(T).Name);
+                component.Enable = component.DefaultEnable;
+                if (component.IsDisposed) throw new ObjectDisposedException(typeof(T).Name);
+                return component;
+            }
+            catch
+            {
+                if (Components.TryGetValue(typeof(T), out var current) && current == component)
+                {
+                    Components.Remove(typeof(T));
+                    Component.Destroy(component);
+                    if (notified)
+                    {
+                        try { View?.OnRemoveComponent(component); }
+                        catch (Exception error) { World.ErrorLog(error); }
+                    }
+                }
+                throw;
+            }
         }
 
         public T Add<T>() where T : Component
@@ -258,14 +276,16 @@ namespace EGamePlay
         #endregion
 
         #region 子实体
-        private void SetParent(Entity parent)
+        private void LinkChild(Entity child)
         {
-            var preParent = Parent;
-            preParent?.RemoveChild(this);
-            this.parent = parent;
-            parent.View?.OnAddChild(this);
-            OnSetParent(preParent, parent);
-            //parent?.SetChild(this);
+            Id2Children.Add(child.Id, child);
+            if (!Type2Children.TryGetValue(child.GetType(), out var siblings))
+                Type2Children.Add(child.GetType(), siblings = new List<Entity>());
+            child.childSlot = Children.Count;
+            child.typeSlot = siblings.Count;
+            child.parent = this;
+            Children.Add(child);
+            siblings.Add(child);
         }
 
         public void SetChild(Entity child)
@@ -276,17 +296,27 @@ namespace EGamePlay
                 throw new ObjectDisposedException(GetType().Name);
             for (Entity node = this; node != null; node = node.Parent)
                 if (node == child) throw new InvalidOperationException("Circular entity ownership.");
-            Id2Children.Add(child.Id, child);
-            int index = Children.Count;
-            Children.Add(child);
-            if (!Type2Children.ContainsKey(child.GetType())) Type2Children.Add(child.GetType(), new List<Entity>());
-            var siblings = Type2Children[child.GetType()];
-            int slot = siblings.Count;
-            siblings.Add(child);
-            if (child.Parent == this) child.parent = null;
-            child.SetParent(this);
-            child.childSlot = index;
-            child.typeSlot = slot;
+            if (Id2Children.ContainsKey(child.Id)) throw new ArgumentException("Duplicate child id.", nameof(child));
+            var previous = child.Parent;
+            previous?.RemoveChild(child);
+            LinkChild(child);
+            try
+            {
+                View?.OnAddChild(child);
+                if (child.parent == this) child.OnSetParent(previous, this);
+            }
+            catch
+            {
+                // A callback may itself destroy or move this child.
+                if (child.parent == this)
+                {
+                    RemoveChild(child);
+                    if (previous != null && !previous.IsDisposed && !previous.destroying &&
+                        !previous.Id2Children.ContainsKey(child.Id))
+                        previous.LinkChild(child);
+                }
+                throw;
+            }
         }
 
         public void RemoveChild(Entity child)
@@ -309,6 +339,8 @@ namespace EGamePlay
                 RemoveEntity(Children, child);
                 RemoveEntity(siblings, child);
             }
+            child.parent = null;
+            child.childSlot = child.typeSlot = -1;
         }
 
         // Disposal walks children backwards. Pop the tail without scanning the whole army.

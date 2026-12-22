@@ -15,7 +15,8 @@ set "CODE_OUTPATH=%WORKSPACE%/UnityProject/Assets/GameScripts/HotFix/GameProto/G
 dotnet "%LUBAN_DLL%" ^
     -t client ^
     -c cs-bin ^
-    -d bin^
+    -d bin ^
+    --validationFailAsError ^
     --conf %CONF_ROOT%\luban.conf ^
     --customTemplateDir %CONF_ROOT%\CustomTemplate\CustomTemplate_Client_LazyLoad ^
     -x code.lineEnding=crlf ^

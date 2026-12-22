@@ -4,19 +4,22 @@
     {
         public FloatNumeric HealthPointNumeric;
         public FloatNumeric HealthPointMaxNumeric;
-        public int Value { get => (int)HealthPointNumeric.Value; }
-        public int MaxValue { get => (int)HealthPointMaxNumeric.Value; }
+        public int Value => HealthPointNumeric.IntegerValue;
+        public int MaxValue => HealthPointMaxNumeric.IntegerValue;
 
 
         public void Reset()
         {
             if (IsDisposed || Entity is BattleActor actor && actor.Dead) return;
-            HealthPointNumeric.SetBase(HealthPointMaxNumeric.Value);
+            HealthPointNumeric.SetBase(MaxValue);
         }
 
         public void SetMaxValue(int value)
         {
+            if (IsDisposed) return;
+            if (value < 1) throw new System.ArgumentOutOfRangeException(nameof(value));
             HealthPointMaxNumeric.SetBase(value);
+            if (Value > MaxValue) HealthPointNumeric.SetBase(MaxValue);
         }
 
         public void Minus(int value)
@@ -55,7 +58,7 @@
 
         public int GetPercentHealth(float pct)
         {
-            return (int)(MaxValue * pct);
+            return (int)System.Math.Clamp((double)MaxValue * pct, 0d, int.MaxValue);
         }
 
         public bool IsFull()

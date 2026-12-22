@@ -35,6 +35,7 @@ namespace GameLogic
         private Text _pauseLabel;
         private Text _speedLabel;
         private Button _blast;
+        private Button _replay;
         private Text _blastLabel;
         private Text _modeLabel;
         private RectTransform _pad;
@@ -85,6 +86,8 @@ namespace GameLogic
             restartLabel.text = "重开";
             _blast = CreateButton("Blast", 267, Cast, out _blastLabel, 154);
             _blast.targetGraphic.color = new Color32(24, 101, 153, 255);
+            _replay = CreateButton("Replay", 267, Replay, out var replayLabel, 154);
+            replayLabel.text = "回放本局";
             var mode = CreateButton("Mode", 246, SwitchMode, out _modeLabel, 174);
             Place((RectTransform)mode.transform, 0.5f, 0.765f, 246, 174, 44);
             Place(_modeLabel.rectTransform, 0.5f, 0.5f, 0, 170, 44);
@@ -254,6 +257,7 @@ namespace GameLogic
         }
 
         private static void Restart() => GameModule.Battle.Restart();
+        private static void Replay() => GameModule.Battle.PlayReplay(GameModule.Battle.LastReplay);
 
         private static void SwitchMode()
         {
@@ -286,10 +290,11 @@ namespace GameLogic
             bool active = battle.State == BattleState.Running;
             if (!active) _cooldownTenths = -1;
             bool waves = battle.IsWaveMode;
-            bool control = waves && active && battle.Speed > 0;
+            bool control = waves && active && !battle.IsReplay && battle.Speed > 0;
             if (!control) ReleaseStick();
-            _itemTouch.SetActive(waves && active);
+            _itemTouch.SetActive(waves && active && !battle.IsReplay);
             _blast.gameObject.SetActive(waves && active);
+            _replay.gameObject.SetActive(waves && battle.State == BattleState.Finished && battle.LastReplay != null);
             _modeLabel.text = waves ? "切换自动单挑" : "切换波次战斗";
             _pause.interactable = active;
             _speed.interactable = active && battle.Speed > 0;
@@ -303,7 +308,7 @@ namespace GameLogic
                 BattleState.Finished when battle.Result == DuelResult.Defeat => "战败",
                 BattleState.Finished => "时间到 · 平局",
                 BattleState.Running when battle.Speed == 0 => "已暂停",
-                BattleState.Running when waves => $"第 {battle.Wave} / {battle.WaveCount} 波    剩余 {battle.LivingEnemies}    击败 {battle.Kills}",
+                BattleState.Running when waves => $"{(battle.IsReplay ? "回放  " : "")}第 {battle.Wave} / {battle.WaveCount} 波    剩余 {battle.LivingEnemies}    击败 {battle.Kills}",
                 BattleState.Running => "自动战斗",
                 _ => "战斗已结束"
             };
@@ -321,7 +326,9 @@ namespace GameLogic
         {
             if (fighter.MaxHealth == 0) return;
             bar.SetValueWithoutNotify((float)fighter.Health / fighter.MaxHealth);
-            label.text = $"{name}   {fighter.Health} / {fighter.MaxHealth}";
+            label.text = fighter.Shield > 0
+                ? $"{name}  {fighter.Health}/{fighter.MaxHealth}  护盾 {fighter.Shield}"
+                : $"{name}   {fighter.Health} / {fighter.MaxHealth}";
         }
 
     }

@@ -18,6 +18,7 @@ namespace GameLogic
         private BattlePresenter presenter;
         private BattleViewPool views;
         private int seed;
+        private BattleReplay playback;
 
         public BattleState State { get; private set; }
         public DuelResult Result { get; private set; }
@@ -27,6 +28,8 @@ namespace GameLogic
         public int Speed { get; private set; }
         public int ResumeSpeed { get; private set; }
         public bool IsWaveMode { get; private set; }
+        public bool IsReplay => playback != null;
+        public BattleReplay LastReplay { get; private set; }
         public int StageId { get; private set; }
         public int TickRate { get; private set; }
         public int WaveCount { get; private set; }
@@ -43,11 +46,22 @@ namespace GameLogic
         public void Restart() => StartStage(StageId, seed);
 
         public void StartStage(int stageId, int battleSeed = 20261215)
+            => StartSession(stageId, battleSeed, null);
+
+        public void PlayReplay(BattleReplay recording)
+        {
+            if (recording == null || BattleConfigMapper.ModeFor(recording.StageId) != BattleMode.Waves)
+                throw new ArgumentException("Expected a wave battle recording.", nameof(recording));
+            StartSession(recording.StageId, recording.Seed, recording);
+        }
+
+        private void StartSession(int stageId, int battleSeed, BattleReplay recording)
         {
             CloseSession();
+            playback = recording;
             seed = battleSeed;
             StageId = stageId;
-            IsWaveMode = stageId != BattleConfigMapper.Duel;
+            IsWaveMode = BattleConfigMapper.ModeFor(stageId) == BattleMode.Waves;
             WaveCount = TickRate = 0;
             ActiveSkillName = null;
             Wave = Kills = LivingEnemies = WaveWaitTicks = CooldownTicks = 0;
@@ -73,7 +87,7 @@ namespace GameLogic
                 view = new BattlePresenter(views, setup);
                 await view.LoadAsync(request.Token);
                 request.Token.ThrowIfCancellationRequested();
-                session = IsWaveMode ? new WaveBattle(battleSeed, setup) : new OpeningDuel(battleSeed, setup);
+                session = BattleSession.Create(setup, battleSeed, playback);
                 presenter = view;
                 TickRate = setup.TickRate;
                 WaveCount = setup.Waves.Count;
@@ -127,6 +141,7 @@ namespace GameLogic
         }
 
         public bool RequestBlast() => session is WaveBattle waves && waves.RequestBlast();
+        public bool SelectTarget(long actorId) => session is WaveBattle waves && waves.SelectTarget(actorId);
 
         private void SyncFrame()
         {
@@ -152,13 +167,17 @@ namespace GameLogic
                 presenter.Render(session, advanced: false);
                 return;
             }
-            bool changed = Hero.Health != session.Hero.Health || Monster.Health != session.Monster.Health ||
+            bool changed = Hero.Health != session.Hero.Health || Hero.MaxHealth != session.Hero.MaxHealth ||
+                Monster.Health != session.Monster.Health || Monster.MaxHealth != session.Monster.MaxHealth ||
+                Hero.Shield != session.Hero.Shield || Monster.Shield != session.Monster.Shield ||
                 Monster.Id != session.Monster.Id;
             if (session is WaveBattle waves)
                 changed |= Wave != waves.Wave || LivingEnemies != waves.LivingEnemies;
             SyncFrame();
             if (session.Result != DuelResult.Playing)
             {
+                if (session is WaveBattle completed && !completed.IsReplay)
+                    LastReplay = completed.CaptureReplay();
                 Result = session.Result;
                 State = BattleState.Finished;
                 CloseSession();

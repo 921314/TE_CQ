@@ -31,6 +31,9 @@ public sealed partial class BattleSkill : Luban.BeanBase
         Bonus = _buf.ReadInt();
         BonusTicks = _buf.ReadInt();
         BuffId = _buf.ReadInt();
+        EffectMode = _buf.ReadString();
+        Kind = _buf.ReadString();
+        Aim = _buf.ReadString();
     }
 
     public static BattleSkill DeserializeBattleSkill(ByteBuf _buf)
@@ -86,6 +89,18 @@ public sealed partial class BattleSkill : Luban.BeanBase
     /// 状态ID &#183; 0为无
     /// </summary>
     public readonly int BuffId;
+    /// <summary>
+    /// 效果来源
+    /// </summary>
+    public readonly string EffectMode;
+    /// <summary>
+    /// 技能类别
+    /// </summary>
+    public readonly string Kind;
+    /// <summary>
+    /// 施法目标
+    /// </summary>
+    public readonly string Aim;
    
     public const int __ID__ = -1191471069;
     public override int GetTypeId() => __ID__;
@@ -109,6 +124,9 @@ public sealed partial class BattleSkill : Luban.BeanBase
         + "bonus:" + Bonus + ","
         + "bonusTicks:" + BonusTicks + ","
         + "buffId:" + BuffId + ","
+        + "effectMode:" + EffectMode + ","
+        + "kind:" + Kind + ","
+        + "aim:" + Aim + ","
         + "}";
     }
 }

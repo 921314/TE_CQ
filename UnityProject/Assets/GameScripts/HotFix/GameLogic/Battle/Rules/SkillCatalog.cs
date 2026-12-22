@@ -29,7 +29,11 @@ namespace EGamePlay.Combat
                 if (!battle.TryCast(source, friendly ? source : target))
                     throw new InvalidOperationException($"Unable to cast {skill.Id}");
                 int added = 0, expired = 0;
-                target.Subscribe<StatusChanged>(ev => { if (ev.Removed) expired++; else added++; });
+                target.Subscribe<StatusChanged>(ev =>
+                {
+                    if (ev.Removed) expired++;
+                    else if (ev.Stacks == 1) added++;
+                });
                 for (int tick = 0; tick < skill.HitDelayTicks + TicksPerSecond * 8; tick++) battle.Step();
                 if (added != expired || target.ControlMask != 0 || battle.ProjectileCount != 0)
                     throw new InvalidOperationException($"Incomplete effects for {skill.Id}");

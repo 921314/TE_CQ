@@ -12,10 +12,13 @@
 
 | 任务 | 项目技能入口 |
 |---|---|
+| 本项目 EC 战斗的需求分析、开发、排错、优化与审查 | [ec-battle-dev](UnityProject/.codex/skills/ec-battle-dev/SKILL.md) |
 | TEngine 框架、UIWindow、事件、资源、HybridCLR | [tengine-dev](UnityProject/.codex/skills/tengine-dev/SKILL.md) |
 | Unity Editor/Player 查询、资产操作、测试、构建预检 | [unity-cli](UnityProject/.codex/skills/unity-cli/SKILL.md) |
 | Luban 配置结构、数据、导出及分片能力核对 | [luban-dev](UnityProject/.codex/skills/luban-dev/SKILL.md) |
 | HTML/UI-DSL 转 UGUI Prefab | [html-to-ugui](UnityProject/.codex/skills/html-to-ugui/SKILL.md) |
+
+涉及本项目 EC 战斗的开发、调表、排错或审查，先按[战斗开发规范](Books/EC-Battle-Development.md)定位改动，再按[战斗测试规范](Books/EC-Battle-Testing.md)选择验收。按实际任务组合上表中的技能。
 
 ## 授权边界
 

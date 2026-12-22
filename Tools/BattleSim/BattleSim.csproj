@@ -13,6 +13,6 @@
     <None Include="../../UnityProject/Assets/AssetRaw/Configs/bytes/*.bytes" Link="Configs/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="Logic/BattleLogic.csproj" />
     <ProjectReference Include="Proto/GameProto.csproj" />
-    <None Update="duel.json;scene-skills.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="duel.json;scene-skills.json;Fixtures/wave-v1.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

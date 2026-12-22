@@ -1,0 +1,19 @@
+{
+  "RulesVersion": 1,
+  "StageId": 1,
+  "Seed": 20261215,
+  "TickRate": 20,
+  "MaxTicks": 1800,
+  "ConfigId": "222601CEBA409027",
+  "Commands": [
+    { "ExecuteTick": 2, "Sequence": 1, "ActorId": 2, "TargetId": 0, "Type": 0, "X": -93, "Y": 0, "SkillId": 0 },
+    { "ExecuteTick": 6, "Sequence": 2, "ActorId": 2, "TargetId": 0, "Type": 1, "X": 0, "Y": 0, "SkillId": 0 },
+    { "ExecuteTick": 9, "Sequence": 3, "ActorId": 2, "TargetId": 0, "Type": 2, "X": 0, "Y": 0, "SkillId": 1101 },
+    { "ExecuteTick": 14, "Sequence": 6, "ActorId": 2, "TargetId": 0, "Type": 4, "X": 0, "Y": 0, "SkillId": 0 },
+    { "ExecuteTick": 19, "Sequence": 7, "ActorId": 2, "TargetId": 0, "Type": 4, "X": 0, "Y": 0, "SkillId": 0 },
+    { "ExecuteTick": 89, "Sequence": 8, "ActorId": 2, "TargetId": 0, "Type": 2, "X": 0, "Y": 0, "SkillId": 1101 },
+    { "ExecuteTick": 169, "Sequence": 9, "ActorId": 2, "TargetId": 0, "Type": 2, "X": 0, "Y": 0, "SkillId": 1101 },
+    { "ExecuteTick": 263, "Sequence": 10, "ActorId": 2, "TargetId": 0, "Type": 2, "X": 0, "Y": 0, "SkillId": 1101 },
+    { "ExecuteTick": 343, "Sequence": 11, "ActorId": 2, "TargetId": 0, "Type": 2, "X": 0, "Y": 0, "SkillId": 1101 }
+  ]
+}

@@ -89,7 +89,7 @@
 ## 🤖 AI 开发工作流
 
 本地与 CI 共用“需求确认 → 实现 → 自动验证 → 审查 → 证据交付”闭环，以 Unity CLI 获取真实 Editor 结果。
-四项项目技能分别负责 TEngine、Unity 操作、Luban 和 HTML → UGUI；写入先预览并确认，报告明确区分通过、失败、阻塞和未运行。
+项目技能覆盖 TEngine、Unity 操作、Luban、HTML → UGUI 和 [EC 战斗开发](UnityProject/.codex/skills/ec-battle-dev/SKILL.md)。按操作范围预览和确认，报告区分通过、失败、阻塞和未运行。
 
 从 Unity 项目运行 `python .codex/scripts/workflow.py doctor` 检查环境，`check` 检查技能与脚本，`verify --profile full` 执行完整门禁。
 小改交付摘要，重要任务只维护一份记录；不自动安装、提交、打包或发布。
@@ -108,7 +108,9 @@
 | [🏗️ 框架概览](Books/2-框架概览.md) | 框架架构与设计理念 |
 | [🚀 快速开始](Books/1-快速开始.md) | 5 分钟快速上手教程 |
 | [🌍 全平台运行](Books/99-各平台运行RunAble.md) | 各平台运行截图展示 |
-| [🤖 AI 开发工作流](Books/AI-Development-Workflow.md) | Unity CLI、四项技能与本地/CI 验证闭环 |
+| [🤖 AI 开发工作流](Books/AI-Development-Workflow.md) | 项目技能、Unity CLI 与本地/CI 验证流程 |
+| [EC 战斗开发规范](Books/EC-Battle-Development.md) | 架构分层、技能配表、结算时序与扩展边界 |
+| [EC 战斗测试规范](Books/EC-Battle-Testing.md) | BattleSim 命令、用例选择、版本基线与验收标准 |
 
 ### 核心模块文档
 

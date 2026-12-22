@@ -15,13 +15,29 @@ static partial class Checks
 
     public static void CheckReplay()
     {
+        CheckReplayRules();
+        CheckReplayMatrix();
+    }
+
+    private static void CheckReplayRules()
+    {
         CheckEffectFingerprint();
         CheckBuffFingerprint();
         CheckPassiveFingerprint();
+    }
+
+    public static void CheckReplayMatrix(string? directory = null)
+    {
         int runs = 0;
+        var tables = StageRunner.LoadTables(directory);
+        var stage = tables.TbBattleStage.DataList
+            .Where(row => BattleConfigMapper.ModeFor(row.Id) == BattleMode.Waves)
+            .OrderBy(row => row.Id).FirstOrDefault()
+            ?? throw new InvalidDataException("Replay matrix requires a wave stage");
+        Console.WriteLine($"Replay stage={stage.Id}");
         foreach (int rate in new[] { 20, 25, 30 })
         {
-            var setup = StageRunner.Load(BattleConfigMapper.Waves);
+            var setup = BattleConfigMapper.Read(tables, stage.Id);
             setup.TickRate = rate;
             var frames = new List<List<Field>>();
             using var live = new WaveBattle(20261215, setup);
@@ -92,7 +108,8 @@ static partial class Checks
             }
             Console.WriteLine($"Replay {rate}Hz: ticks={live.Tick}, commands={recording.Commands.Length}, 24 runs agree");
             var invalidOrder = JsonSerializer.Deserialize<BattleReplay>(json, options)!;
-            invalidOrder.Commands[1].Sequence = invalidOrder.Commands[0].Sequence;
+            var duplicate = invalidOrder.Commands[0];
+            invalidOrder.Commands = new[] { duplicate, duplicate };
             RequireRejected(setup, invalidOrder, "Duplicate sequence accepted");
             setup.Hero.Stats.MaxHealth++;
             RequireRejected(setup, recording, "Mismatched replay configuration accepted");
@@ -100,12 +117,23 @@ static partial class Checks
         Console.WriteLine($"Replay matrix passed: {runs} runs, per-tick comparison");
     }
 
-    // Version-specific fixtures must remain usable when a designer enables a table passive.
+    // Keep the V2-V4 scenarios independent of live skill balance, spawn positions and passive data.
     private static BattleSetup ReplayFixture()
     {
-        var setup = StageRunner.Load(BattleConfigMapper.Waves);
-        setup.Hero.SetPassives();
-        foreach (var wave in setup.Waves) wave.Enemy.SetPassives();
+        var setup = SessionSetup();
+        setup.MaxTicks = 200;
+        setup.Hero.Stats.MaxHealth = 1200;
+        setup.Hero.Attack.Range = 5;
+        setup.ActiveSkill = new SkillDefinition
+        {
+            Id = 3, FixedDamage = 10, HitDelayTicks = 1, CooldownTicks = 10, AreaRadius = 200
+        };
+        setup.Waves.RemoveAt(1);
+        var enemy = setup.Waves[0].Enemy;
+        enemy.Stats.MaxHealth = 1000;
+        enemy.Attack.Range = 130;
+        enemy.Attack.FixedDamage = 30;
+        enemy.Attack.CooldownTicks = 4;
         return setup;
     }
 

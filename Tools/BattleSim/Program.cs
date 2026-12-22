@@ -1,90 +1,82 @@
 using System.Text.Json;
 using EGamePlay.Combat;
 
-if (args.Length == 1 && args[0] == "--passives")
+try
 {
-    Checks.CheckPassives();
-    return 0;
-}
-
-if (args.Length == 1 && args[0] == "--buffs")
-{
-    Checks.CheckBuffs();
-    return 0;
-}
-
-if (args.Length == 1 && args[0] == "--hits")
-{
-    Checks.CheckHits();
-    return 0;
-}
-
-if (args.Length == 1 && args[0] == "--effects")
-{
-    Checks.CheckEffects(checkCurrentTables: true);
-    return 0;
-}
-
-if (args.Length >= 1 && args[0] == "--replay")
-{
-    if (args.Length > 3)
+    switch (args)
     {
-        Console.Error.WriteLine("Usage: --replay [recording.json [bytes-directory]]");
-        return 2;
+        case ["--mechanics"]:
+            Checks.CheckMechanics();
+            return 0;
+        case ["--passives"]:
+            Checks.CheckPassives();
+            return 0;
+        case ["--buffs"]:
+            Checks.CheckBuffs();
+            return 0;
+        case ["--hits"]:
+            Checks.CheckHits();
+            return 0;
+        case ["--ownership"]:
+            Checks.CheckOwnership();
+            return 0;
+        case ["--waves"]:
+            Checks.CheckWaveBattle();
+            return 0;
+        case ["--config" or "--effects", ..] when args.Length <= 2:
+            if (args[0] == "--effects") Checks.CheckEffects();
+            Checks.CheckConfig(args.ElementAtOrDefault(1));
+            return 0;
+        case ["--baseline", ..] when args.Length <= 2:
+            return Checks.CheckBaseline(args.ElementAtOrDefault(1)) ? 0 : 3;
+        case ["--army-baseline"]:
+            return Checks.CheckArmyBaseline(ReadDuel()) ? 0 : 3;
+        case ["--armies", var size] when int.TryParse(size, out var units) && units >= 2:
+            var config = ReadDuel();
+            ArmyCheck.Run(config, units, spatial: false);
+            ArmyCheck.Run(config, units, spatial: true);
+            return 0;
+        case ["--wave-bench", ..] when args.Length <= 2:
+            Checks.BenchmarkWaves(args.ElementAtOrDefault(1));
+            return 0;
+        case ["--matrix", ..] when args.Length <= 2:
+            Checks.CheckReplayMatrix(args.ElementAtOrDefault(1));
+            return 0;
+        case ["--replay"]:
+            Checks.CheckReplay();
+            return 0;
+        case ["--replay", var recording, ..] when args.Length <= 3:
+            StageRunner.PlayRecording(recording, args.ElementAtOrDefault(2));
+            return 0;
+        case ["--stage", var stage, ..] when args.Length <= 3 && int.TryParse(stage, out var id):
+            StageRunner.Run(id, args.ElementAtOrDefault(2));
+            return 0;
+        case ["--skills", ..] when args.Length <= 2:
+            string source = args.ElementAtOrDefault(1) ?? Path.Combine(AppContext.BaseDirectory, "scene-skills.json");
+            var catalog = JsonSerializer.Deserialize<SkillCatalog>(File.ReadAllText(source), new JsonSerializerOptions { IncludeFields = true });
+            Console.WriteLine("Scene skills " + (catalog ?? throw new InvalidDataException(source)).Verify());
+            return 0;
     }
-    try
+}
+catch (Exception error)
+{
+    string label = args[0] switch
     {
-        if (args.Length == 1) Checks.CheckReplay();
-        else StageRunner.PlayRecording(args[1], args.Length == 3 ? args[2] : null);
-    }
-    catch (Exception error)
-    {
-        Console.Error.WriteLine($"Replay: {error.Message}");
-        return 1;
-    }
-    return 0;
+        "--replay" => "Replay",
+        "--stage" => $"Stage {args[1]}",
+        _ => args[0]
+    };
+    Console.Error.WriteLine($"{label}: {error.Message}");
+    return 1;
 }
 
-if (args.Length == 1 && args[0] == "--ownership")
+static Duel ReadDuel(string? path = null)
 {
-    Checks.CheckOwnership();
-    return 0;
-}
-
-if (args.Length == 1 && args[0] == "--wave-bench")
-{
-    Checks.BenchmarkWaves();
-    return 0;
-}
-
-if (args.Length >= 1 && args[0] == "--stage")
-{
-    if (args.Length < 2 || args.Length > 3 || !int.TryParse(args[1], out int id))
-    {
-        Console.Error.WriteLine("Usage: --stage stageId [bytes-directory]");
-        return 2;
-    }
-    try { StageRunner.Run(id, args.Length == 3 ? args[2] : null); }
-    catch (Exception e)
-    {
-        Console.Error.WriteLine($"Stage {id}: {e.Message}");
-        return 1;
-    }
-    return 0;
-}
-
-if (args.Length == 1 && args[0] == "--waves")
-{
-    Checks.CheckWaveBattle();
-    return 0;
-}
-
-if (args.Length > 0 && args[0] == "--skills")
-{
-    string source = args.Length > 1 ? args[1] : Path.Combine(AppContext.BaseDirectory, "scene-skills.json");
-    var catalog = JsonSerializer.Deserialize<SkillCatalog>(File.ReadAllText(source), new JsonSerializerOptions { IncludeFields = true });
-    Console.WriteLine("Scene skills " + (catalog ?? throw new InvalidDataException(source)).Verify());
-    return 0;
+    path ??= Path.Combine(AppContext.BaseDirectory, "duel.json");
+    var duel = JsonSerializer.Deserialize<Duel>(File.ReadAllText(path), new JsonSerializerOptions { IncludeFields = true })
+        ?? throw new InvalidDataException("Empty duel settings");
+    if (duel.MaxTicks <= 0 || duel.TicksPerSecond <= 0) throw new InvalidDataException("Invalid simulation clock");
+    return duel;
 }
 
 bool spatial = args.Length > 0 && args[0] == "--spatial";
@@ -93,14 +85,11 @@ if (army) args = args[1..];
 int rounds = army ? 1000 : 10000;
 if (args.Length > 2 || (args.Length > 0 && (!int.TryParse(args[0], out rounds) || rounds < (army ? 2 : 1))))
 {
-    Console.Error.WriteLine("Usage: Simulator [rounds] [duel.json] | --army|--spatial [totalUnits] [duel.json] | --waves | --wave-bench | --ownership | --replay | --skills | --effects | --hits | --buffs | --passives | --stage stageId [bytes-directory]");
+    Console.Error.WriteLine("Usage: Simulator [rounds] [duel.json] | --army|--spatial [totalUnits] [duel.json] | --armies totalUnits | --army-baseline | --mechanics | --waves | --ownership | --skills [catalog.json] | --hits | --buffs | --passives | --config|--baseline|--effects|--matrix|--wave-bench [bytes-directory] | --replay [recording.json [bytes-directory]] | --stage stageId [bytes-directory]");
     return 2;
 }
 
-string path = args.Length == 2 ? args[1] : Path.Combine(AppContext.BaseDirectory, "duel.json");
-var settings = JsonSerializer.Deserialize<Duel>(File.ReadAllText(path), new JsonSerializerOptions { IncludeFields = true })
-    ?? throw new InvalidDataException("Empty duel settings");
-if (settings.MaxTicks <= 0) throw new InvalidDataException("MaxTicks must be positive");
+var settings = ReadDuel(args.ElementAtOrDefault(1));
 Checks.Run();
 if (army)
 {

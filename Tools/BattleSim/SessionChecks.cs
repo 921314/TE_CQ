@@ -1,11 +1,16 @@
 using EGamePlay.Combat;
-using GameLogic;
 
 static partial class Checks
 {
     private static void CheckSessions()
     {
-        using var duel = BattleSession.Create(StageRunner.Load(BattleConfigMapper.Duel), 31);
+        var duelSetup = SessionSetup();
+        duelSetup.Mode = BattleMode.Duel;
+        duelSetup.MaxTicks = 100;
+        duelSetup.Waves.RemoveAt(1);
+        duelSetup.Waves[0].Count = 1;
+        duelSetup.Waves[0].Enemy.Stats.MaxHealth = 500;
+        using var duel = BattleSession.Create(duelSetup, 31);
         Require(duel is OpeningDuel, "Configured duel did not select OpeningDuel");
         duel.Speed = 0;
         Require(!duel.Advance(1) && duel.Tick == 0, "Paused duel ticked");

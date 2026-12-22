@@ -1,0 +1,6 @@
+interface:
+  display_name: "EC 战斗开发"
+  short_description: "依据本项目 EC 规则与七表配置开发和审查技能、状态、被动，并用 BattleSim 验证"
+  default_prompt: "使用 $ec-battle-dev 处理这项战斗需求，核对现有配置与运行时能力，按改动范围选取验证。"
+policy:
+  allow_implicit_invocation: true

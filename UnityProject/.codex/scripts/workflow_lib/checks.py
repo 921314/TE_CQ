@@ -12,7 +12,7 @@ from .core import WorkflowError, blocked, project_lock, require_success
 from .unity import Unity
 
 
-SKILLS = ("tengine-dev", "unity-cli", "luban-dev", "html-to-ugui")
+SKILLS = ("tengine-dev", "unity-cli", "luban-dev", "html-to-ugui", "ec-battle-dev")
 
 
 def dependencies(*names):
@@ -50,6 +50,7 @@ def structure(context):
     docs = list((root / "skills").rglob("*.md")) + [
         context.project / "AGENTS.md", context.repo / "AGENTS.md",
         context.repo / "Books" / "AI-Development-Workflow.md",
+        context.repo / "Books" / "EC-Battle-Development.md", context.repo / "Books" / "EC-Battle-Testing.md",
     ]
     parser = MarkdownIt()
     banned = re.compile(r"/opsx:|\.claude/|mcp-tools\.md|mcp-visual\.md|manage_script|manage_scene|"

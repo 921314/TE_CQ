@@ -1,12 +1,8 @@
 using EGamePlay.Combat;
-using GameConfig;
-using GameConfig.battle;
-using GameLogic;
-using Luban;
 
 static partial class Checks
 {
-    public static void CheckEffects(bool checkCurrentTables = false)
+    public static void CheckEffects()
     {
         CheckOrderedEffects();
         CheckDelivery();
@@ -14,22 +10,12 @@ static partial class Checks
         CheckDamageBasis();
         CheckInFlightDefinition();
         CheckInvalidEffects();
-        if (checkCurrentTables) CheckMappedSkills();
-        Console.WriteLine("Effects: order, damage references, targeting, delay, repeats, snapshots and validation passed");
-    }
-
-    private static void CheckMappedSkills()
-    {
-        var waves = StageRunner.Load(BattleConfigMapper.Waves);
-        var duel = StageRunner.Load(BattleConfigMapper.Duel);
-        var attacks = new[] { waves.Hero, duel.Hero }.Concat(waves.Waves.Concat(duel.Waves).Select(w => w.Enemy))
-            .Select(unit => unit.AttackSpec).ToArray();
-        var skills = attacks.Append(waves.ActiveSpec).OrderBy(s => s.Id).ToArray();
-        Require(skills.Select(s => s.Id).SequenceEqual(new[] { 1001, 1002, 1003, 1004, 1101, 2001, 2002 }),
-            "Skill fixture no longer covers the seven original skills");
-        Require(skills.Sum(s => s.EffectCount) == 11 && skills.All(s => !s.Legacy),
-            "All seven skills must use the eleven explicit effect rows");
-        CheckIceBlast(skills.Single(s => s.Id == 1101));
+        var delivery = Delivery(1101);
+        delivery.AreaRadius = 165;
+        delivery.CooldownTicks = 80;
+        CheckIceBlast(SkillSpec.Compose(delivery, false, EffectSpec.Damage(10, 145),
+            EffectSpec.LifeSteal(20, 10, 1500),
+            EffectSpec.ApplyBuff(30, new BuffDefinition { Id = 3101, Duration = 30, Control = 6 })));
         CheckIceBlast(SkillSpec.FromLegacy(new SkillDefinition
         {
             Id = 1101, AreaRadius = 165, HitDelayTicks = 1, CooldownTicks = 80,
@@ -37,97 +23,10 @@ static partial class Checks
             Statuses = new[] { new BuffDefinition { Id = 3101, Duration = 30, Control = 6 } }
         }));
         Console.WriteLine("Ice blast (legacy and rows): A lost 20 shield + 105 HP, B=120, leech=36, freeze expired");
-        foreach (var attack in attacks) CheckPrimarySkill(attack);
-        CheckTableValidation();
-        Console.WriteLine("Mapped effects: " + string.Join(", ", skills.Select(s => $"{s.Id} x{s.EffectCount}")));
-    }
-
-    // Pass modified binary rows through Luban's generated reader, including ResolveRef.
-    private static void CheckTableValidation()
-    {
-        var tables = new Tables(name => new ByteBuf(File.ReadAllBytes(
-            Path.Combine(AppContext.BaseDirectory, "Configs", name + ".bytes"))));
-        var original = tables.TbBattleSkillEffect.DataList;
-        using var baseline = new WaveBattle(20261215, BattleConfigMapper.Read(tables, BattleConfigMapper.Waves));
-        var expected = baseline.CaptureReplay();
-        BattleSetup Change(int id, int? skill = null, int? seq = null, int? from = null,
-            int? buff = null, string? op = null, int? value = null, bool drop = false)
-        {
-            var buffer = new ByteBuf();
-            var rows = original.Reverse().Where(r => !drop || r.SkillId != id).ToArray();
-            buffer.WriteSize(rows.Length);
-            foreach (var row in rows)
-            {
-                bool edit = row.Id == id;
-                buffer.WriteInt(row.Id);
-                buffer.WriteInt(edit ? skill ?? row.SkillId : row.SkillId);
-                buffer.WriteInt(edit ? seq ?? row.Seq : row.Seq);
-                buffer.WriteString(edit ? op ?? row.Op : row.Op);
-                buffer.WriteString(row.Recipient);
-                buffer.WriteString(row.Basis);
-                buffer.WriteInt(edit ? value ?? row.Value : row.Value);
-                buffer.WriteInt(row.RatioBp);
-                buffer.WriteBool(row.Crit);
-                buffer.WriteInt(edit ? buff ?? row.BuffId : row.BuffId);
-                buffer.WriteInt(edit ? from ?? row.FromSeq : row.FromSeq);
-                buffer.WriteString(row.DispelType);
-            }
-            tables.TbBattleSkillEffect = new TbBattleSkillEffect(buffer);
-            return BattleConfigMapper.Read(tables, BattleConfigMapper.Waves);
-        }
-
-        static void Reject(Func<BattleSetup> load, string field)
-        {
-            try { load(); }
-            catch (InvalidDataException e) when (e.Message.Contains(field)) { return; }
-            throw new InvalidOperationException($"Expected a configuration error for {field}");
-        }
-
-        Reject(() => Change(110101, skill: 999999), "skill_id");
-        Reject(() => Change(1001, drop: true), "no SkillEffect");
-        Reject(() => Change(1101, drop: true), "no SkillEffect");
-        Reject(() => Change(110102, seq: 10), ".seq");
-        Reject(() => Change(110102, from: 30), "from_seq");
-        Reject(() => Change(110103, buff: 999999), "buff_id");
-        Reject(() => Change(110101, op: "Unsupported"), "op=");
-        var mapped = Change(110101, value: 123);
-        Require(mapped.ActiveSpec[0].Value == 123 && mapped.ActiveSpec[1].FromSequence == 10,
-            "Changed or reversed rows did not reach the ordered spec");
-        using var battle = new WaveBattle(20261215, mapped);
-        int before = battle.Monster.Health;
-        Require(battle.RequestBlast(), "Table-driven blast rejected");
-        battle.Advance(1d / mapped.TickRate);
-        Require(battle.Monster.Health == before - 123, "Changed effect did not reach the active skill slot");
-        // Restore a Legacy attack in a separate fixture to exercise both sides of migration.
-        var skills = new ByteBuf();
-        skills.WriteSize(tables.TbBattleSkill.DataList.Count);
-        foreach (var row in tables.TbBattleSkill.DataList)
-        {
-            skills.WriteInt(row.Id);
-            skills.WriteString(row.Name);
-            skills.WriteInt(row.Delay);
-            skills.WriteInt(row.Cooldown);
-            skills.WriteInt(row.Damage);
-            skills.WriteInt(row.Reach);
-            skills.WriteInt(row.Area);
-            skills.WriteInt(row.Steal);
-            skills.WriteBool(row.NoCrit);
-            skills.WriteInt(row.Bonus);
-            skills.WriteInt(row.BonusTicks);
-            skills.WriteInt(row.BuffId);
-            skills.WriteString(row.Id == 1001 ? "Legacy" : row.EffectMode);
-            skills.WriteString(row.Kind);
-            skills.WriteString(row.Aim);
-        }
-        tables.TbBattleSkill = new TbBattleSkill(skills);
-        Reject(() => Change(110101), "Legacy");
-        var mixed = Change(1001, drop: true);
-        Require(mixed.Hero.AttackSpec.Legacy && !mixed.ActiveSpec.Legacy, "Mixed source compatibility");
-        using var mixedBattle = new WaveBattle(20261215, mixed);
-        var actual = mixedBattle.CaptureReplay();
-        Require(actual.ConfigId == expected.ConfigId && actual.RulesVersion == expected.RulesVersion,
-            "Legacy migration changed the effective fingerprint");
-        Console.WriteLine($"Table effects: 8 invalid inputs rejected, reversed rows dealt 123 HP, mixed v{actual.RulesVersion} matched");
+        CheckDrain(SkillSpec.Compose(Delivery(2001), false, EffectSpec.BasicAttack(10),
+            EffectSpec.LifeSteal(20, 10, 1000),
+            EffectSpec.ApplyBuff(30, new BuffDefinition { Id = 2001, Duration = 25 }, EffectRecipient.Caster, 15)));
+        Console.WriteLine("Effects: order, damage references, targeting, delay, repeats, snapshots and validation passed");
     }
 
     private static void CheckIceBlast(SkillSpec blast)
@@ -158,7 +57,7 @@ static partial class Checks
         Require(b.ControlMask == 0 && !b.GetComponent<CombatStatuses>().Contains(3101), "Freeze expiration");
     }
 
-    private static void CheckPrimarySkill(SkillSpec attack)
+    private static void CheckDrain(SkillSpec attack)
     {
         using var world = new BattleWorld(12);
         // 200 attack against 600 defense still deals 50. A flat +15 now differs from +15%.
@@ -170,19 +69,7 @@ static partial class Checks
         source.CurrentHealth.Minus(100);
         Require(world.TryCast(source, victim), "Primary cast rejected");
         for (int i = 0; i < attack.HitDelayTicks; i++) world.Step();
-        int damage = attack.Id switch
-        {
-            1001 or 2001 => 50,
-            1002 => 46,
-            1003 => 52,
-            1004 => 58,
-            2002 => 82,
-            _ => throw new InvalidOperationException($"Missing primary fixture {attack.Id}")
-        };
-        var basis = attack.Id is 1001 or 2001 ? ValueBasis.BasicAttack : ValueBasis.Flat;
-        Require(attack[0].Basis == basis && attack[0].CanCrit, $"Attack basis or crit flag for {attack.Id}");
-        Require(victim.CurrentHealth.Value == 500 - damage, $"Attack formula for {attack.Id}");
-        if (attack.Id != 2001) return;
+        Require(victim.CurrentHealth.Value == 450, "Drain attack formula");
         Require(source.CurrentHealth.Value == 405 && source.Attributes.Attack.Value == 215,
             "Drain must buff the caster after damage");
         for (int i = 0; i < 24; i++) world.Step();

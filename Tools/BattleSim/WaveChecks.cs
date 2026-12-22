@@ -72,27 +72,35 @@ static partial class Checks
 
     private static BattleSetup ContactSetup(BuffDefinition? status = null, int hitDelay = 1)
     {
-        var setup = StageRunner.Load(BattleConfigMapper.Waves);
-        setup.TickRate = 20;
-        setup.Start = default;
+        var setup = SessionSetup();
+        setup.MaxTicks = 100;
         setup.Hero.Speed = 10;
+        setup.Hero.Attack.Range = 1;
+        setup.ActiveSkill = new SkillDefinition
+        {
+            Id = 3, FixedDamage = 10, HitDelayTicks = 1, CooldownTicks = 20, AreaRadius = 30
+        };
         setup.Waves[0].Count = 1;
         setup.Waves[0].SpawnX = 10;
         setup.Waves[0].MinY = 0;
         var enemy = setup.Waves[0].Enemy;
         enemy.Attack.HitDelayTicks = hitDelay;
         if (status.HasValue)
-            enemy.AttackSpec = SkillSpec.Compose(enemy.Attack, false, enemy.AttackSpec[0],
+        {
+            var delivery = enemy.Attack;
+            delivery.FixedDamage = 0;
+            enemy.AttackSpec = SkillSpec.Compose(delivery, false, EffectSpec.Damage(10, 1),
                 EffectSpec.ApplyBuff(20, status.Value));
+        }
         return setup;
     }
 
-    public static void BenchmarkWaves()
+    public static void BenchmarkWaves(string? directory = null)
     {
         const int samples = 100;
         foreach (int size in new[] { 100, 1000, 2500, 5000, 10000 })
         {
-            var setup = StageRunner.Load(BattleConfigMapper.Waves);
+            var setup = StageRunner.Load(BattleConfigMapper.Waves, directory);
             setup.MaxEnemies = setup.Waves[0].Count = size;
             setup.HalfWidth = 2500;
             setup.Waves[0].SpawnX = 2000;

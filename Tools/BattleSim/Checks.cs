@@ -11,12 +11,21 @@ static partial class Checks
 
     public static void Run()
     {
+        CheckMechanics();
+        CheckReplayMatrix();
+        CheckOpeningDuel(StageRunner.Load(BattleConfigMapper.Duel));
+        CheckConfiguredWaves(StageRunner.Load(BattleConfigMapper.Waves));
+        Console.WriteLine("Core checks passed");
+    }
+
+    public static void CheckMechanics()
+    {
         CheckOwnership();
         CheckSettlement();
         CheckEffects();
         CheckNumericAndViews();
         CheckSessions();
-        CheckReplay();
+        CheckReplayRules();
         var logic = typeof(BattleWorld).Assembly;
         Require(typeof(ECSNode).Assembly == logic, "EC and rules must use the shared battle sources");
         Require(logic.GetReferencedAssemblies().All(a => a.Name == "netstandard" ||
@@ -63,14 +72,13 @@ static partial class Checks
         CheckHits();
         CheckBuffs();
         CheckPassives();
-        CheckOpeningDuel();
-        CheckWaveBattle();
-        Console.WriteLine("Core checks passed");
+        CheckMoveAndCast();
+        CheckMovementAndInterrupt();
+        Console.WriteLine("Mechanics passed");
     }
 
-    private static void CheckOpeningDuel()
+    private static void CheckOpeningDuel(BattleSetup setup)
     {
-        var setup = StageRunner.Load(BattleConfigMapper.Duel);
         (long Tick, int Hero, int Monster, DuelResult Result)? expected = null;
         foreach (int speed in new[] { 1, 2, 4, 8 })
         {
@@ -90,9 +98,13 @@ static partial class Checks
 
     public static void CheckWaveBattle()
     {
-        var setup = StageRunner.Load(BattleConfigMapper.Waves);
         CheckMoveAndCast();
         CheckMovementAndInterrupt();
+        CheckConfiguredWaves(StageRunner.Load(BattleConfigMapper.Waves));
+    }
+
+    private static void CheckConfiguredWaves(BattleSetup setup)
+    {
         using (var timeout = new WaveBattle(1, setup, maxTicks: 1))
         {
             timeout.Advance(1.0 / setup.TickRate);

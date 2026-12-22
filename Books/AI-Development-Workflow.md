@@ -30,6 +30,7 @@
 
 | 任务 | 技能 |
 |---|---|
+| EC 战斗业务、配置能力判断、结算排错与 BattleSim 回归 | [ec-battle-dev](../UnityProject/.codex/skills/ec-battle-dev/SKILL.md) |
 | 框架、生命周期、事件、资源、热更 | [tengine-dev](../UnityProject/.codex/skills/tengine-dev/SKILL.md) |
 | Editor/Player、场景、资源、测试和构建预检 | [unity-cli](../UnityProject/.codex/skills/unity-cli/SKILL.md) |
 | 配置结构、数据、普通/整表懒加载及分片能力核对 | [luban-dev](../UnityProject/.codex/skills/luban-dev/SKILL.md) |

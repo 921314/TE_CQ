@@ -3,10 +3,10 @@ using EGamePlay.Combat;
 
 static class ArmyCheck
 {
-    private record Result(long Ticks, int Left, int Right, long Damage, long Healing, ulong StateHash,
+    internal record Result(long Ticks, int Left, int Right, long Damage, long Healing, ulong StateHash,
         long Moves, long Shots, long Collisions, long AreaHits);
 
-    public static void Run(Duel config, int units, bool spatial)
+    public static Result Run(Duel config, int units, bool spatial)
     {
         // Warm the simulation and JIT independently of the reported runs.
         Simulate(config, Math.Min(units, 100), 4, false, spatial);
@@ -18,6 +18,7 @@ static class ArmyCheck
             if (result != expected) throw new InvalidOperationException($"Different outcome at {speed}x: {result}");
         }
         Console.WriteLine($"All speeds agree: {expected}");
+        return expected ?? throw new InvalidOperationException("No army simulation ran");
     }
 
     private static Result Simulate(Duel config, int units, int speed, bool report, bool spatial)
